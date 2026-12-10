@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import String, and_, asc, case, cast, delete, desc, exists, func, or_, select, true, update
+from sqlalchemy import String, and_, any_, asc, case, cast, delete, desc, exists, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql import Select
@@ -20,7 +20,7 @@ from module_shot_grid.entity.do.project_do import (
 )
 from module_shot_grid.entity.do.review_do import ShotGridNote
 from module_shot_grid.entity.do.storage_do import ShotGridProjectStorage, ShotGridStorageOperation
-from module_shot_grid.entity.do.task_do import ShotGridTask
+from module_shot_grid.entity.do.task_do import ShotGridTask, assigned_to
 from module_shot_grid.entity.do.version_do import (
     ShotGridVersion,
     ShotGridVersionCandidate,
@@ -92,6 +92,12 @@ class ShotGridShotCrudDao:
                 task.expected_end_time,
                 task.lock_version.label('task_lock_version'),
                 task.assignee_user_id,
+                task.additional_assignee_ids,
+                select(func.array_agg(SysUser.user_name))
+                .where(SysUser.user_id == any_(task.additional_assignee_ids))
+                .correlate(task)
+                .scalar_subquery()
+                .label('additional_assignee_names'),
                 task.revision_transfers,
                 task.reference_description,
                 ShotGridShot.reference_description.label('shot_reference_description'),
@@ -196,7 +202,7 @@ class ShotGridShotCrudDao:
                 )
         statement = statement.where(*production_period_conditions(task, query))
         if query.assignee_user_id is not None:
-            statement = statement.where(task.assignee_user_id == query.assignee_user_id)
+            statement = statement.where(assigned_to(task, query.assignee_user_id))
         if query.has_final is not None:
             approved = ShotGridFinalDeliveryDao.approved_statement(task.task_id, project_id).exists()
             statement = statement.where(approved if query.has_final else ~approved)

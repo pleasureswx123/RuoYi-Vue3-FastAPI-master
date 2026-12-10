@@ -163,8 +163,7 @@ onBeforeUnmount(() => {
   background: rgba(8, 14, 20, 0.6);
   border-color: rgba(243, 245, 247, 0.18);
 
-  &:hover,
-  &:focus-visible {
+  &:hover {
     color: #fff;
     background: rgba(8, 14, 20, 0.9);
     border-color: var(--sg-accent);

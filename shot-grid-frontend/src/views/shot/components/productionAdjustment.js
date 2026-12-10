@@ -1,6 +1,6 @@
 export const adjustmentFields = [
   { key: 'expectedRange', label: '计划起止时间', type: 'range', permission: 'shotgrid:task:schedule' },
-  { key: 'assigneeUserId', label: '制作人', type: 'member', permission: 'shotgrid:task:assign' },
+  { key: 'assigneeUserIds', label: '制作人', type: 'member', permission: 'shotgrid:task:assign' },
   { key: 'priority', label: '优先级', type: 'priority' },
   { key: 'description', label: '制作内容', type: 'text' },
   { key: 'durationMs', label: '镜头时长（毫秒）', type: 'number' },
@@ -11,7 +11,7 @@ export const adjustmentFields = [
 export function adjustmentValues(detail) {
   return Object.fromEntries(adjustmentFields.map(field => [field.key,
     field.key === 'referenceFileIds' ? [] : field.key === 'expectedRange' ? [detail.task.expectedStartTime, detail.task.expectedEndTime].filter(Boolean).map(value => value.replace(' ', 'T'))
-      : field.key === 'assigneeUserId' ? detail.task.assignee.userId
+      : field.key === 'assigneeUserIds' ? [detail.task.assignee.userId, ...(detail.task.assignee.additionalUserIds || [])]
         : field.key === 'priority' ? detail.task.priority : detail[field.key] ?? (field.type === 'number' ? 0 : '')
   ]))
 }

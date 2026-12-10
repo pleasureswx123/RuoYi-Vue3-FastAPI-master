@@ -51,7 +51,7 @@ function formatSize(bytes) {
 <style scoped>
 .issue-reference-compose{display:grid;width:100%;gap:8px}
 .issue-reference-compose :deep(.el-upload-dragger){padding:14px 12px;font-size:12px}
-.issue-reference-compose:focus-visible{outline:2px solid var(--sg-accent);outline-offset:3px}
+
 .issue-reference-compose__heading{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .issue-reference-compose__heading>span,.issue-reference-compose__hint{margin:0;color:var(--sg-text-muted);font-size:12px;line-height:1.5}
 .issue-reference-pending-list{display:grid;gap:7px}

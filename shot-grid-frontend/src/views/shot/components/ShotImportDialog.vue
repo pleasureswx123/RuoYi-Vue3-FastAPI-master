@@ -337,7 +337,7 @@ onBeforeUnmount(() => { previewController?.abort(); downloadController?.abort() 
 
 .file-picker__upload { justify-self: start; }
 .error-diagnostics__reason p { margin: 0; color: var(--sg-danger); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
-.error-diagnostics:focus-visible { outline: 2px solid var(--sg-accent); outline-offset: 2px; }
+
 .issue-list { display: flex; min-width: 180px; flex-wrap: wrap; gap: 5px; }
 .issue-list .el-tag { max-width: 100%; height: auto; min-height: 24px; white-space: normal; }
 .assignment-boundary { margin-top: -4px; }

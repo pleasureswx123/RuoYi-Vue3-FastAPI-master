@@ -32,7 +32,7 @@ from module_shot_grid.entity.do.review_do import (
     ShotGridReviewListVersion,
     ShotGridVersionIssueResponse,
 )
-from module_shot_grid.entity.do.task_do import ShotGridTask
+from module_shot_grid.entity.do.task_do import ShotGridTask, task_assignee_ids
 from module_shot_grid.entity.do.version_do import (
     ShotGridVersion,
     ShotGridVersionCandidate,
@@ -97,7 +97,7 @@ class ShotGridVersionSubmissionService:
         if project_id is None:
             raise shot_grid_error(404, 'SG_TASK_NOT_FOUND', '任务不存在或不可见')
         access = await ShotGridProjectAccessService.resolve_access(db, current_user, project_id)
-        task_context = await cls._require_task_context(db, task_id)
+        task_context = await cls._require_task_context(db, task_id, actor_id)
         cls._require_submit_access(access, cls._task_access_view(task_context), actor_id)
         cls._require_context_ready(task_context)
         open_issues = await ShotGridVersionSubmissionDao.get_open_issue_identities(db, task_id)
@@ -199,7 +199,7 @@ class ShotGridVersionSubmissionService:
             raise
 
         try:
-            task_context = await cls._require_task_context(db, task_id)
+            task_context = await cls._require_task_context(db, task_id, actor_id)
             cls._require_context_ready(task_context)
             cls._require_submit_access(access, cls._task_access_view(task_context), actor_id)
             adapter = path_adapter or ShotGridVersionPublishPathAdapter()
@@ -246,7 +246,7 @@ class ShotGridVersionSubmissionService:
                 await db.commit()
                 return result
             cls._require_mutable_project_task(project, task)
-            task_context = await cls._require_task_context(db, task_id)
+            task_context = await cls._require_task_context(db, task_id, actor_id)
             cls._require_context_ready(task_context)
             if await ShotGridVersionSubmissionDao.get_unresolved_submission_for_update(db, task_id):
                 raise shot_grid_error(
@@ -507,11 +507,13 @@ class ShotGridVersionSubmissionService:
             raise shot_grid_error(404, 'SG_VERSION_SUBMISSION_NOT_FOUND', '版本提交不存在或不可见')
         access = await ShotGridProjectAccessService.resolve_access(db, current_user, row['project_id'])
         cls._require_retry_access(access, row, actor_id)
+        if row['submitted_by'] != actor_id:
+            raise shot_grid_error(403, 'SG_PROJECT_ACCESS_DENIED', '仅原提交人可以重试本人提交')
         if row['submission_status'] != 'failed':
             raise shot_grid_error(409, 'SG_VERSION_SUBMISSION_NOT_RETRYABLE', '当前版本提交状态不可重试')
 
         try:
-            task_context = await cls._require_task_context(db, row['task_id'])
+            task_context = await cls._require_task_context(db, row['task_id'], actor_id)
             cls._require_context_ready(task_context)
             adapter = path_adapter or ShotGridVersionPublishPathAdapter()
             submission_files = await ShotGridVersionSubmissionDao.get_submission_files(db, submission_id)
@@ -548,6 +550,8 @@ class ShotGridVersionSubmissionService:
             )
             if submission is None:
                 raise shot_grid_error(404, 'SG_VERSION_SUBMISSION_NOT_FOUND', '版本提交不存在或不可见')
+            if submission.submitted_by != actor_id:
+                raise shot_grid_error(403, 'SG_PROJECT_ACCESS_DENIED', '仅原提交人可以重试本人提交')
             if submission.submission_status != 'failed':
                 raise shot_grid_error(409, 'SG_VERSION_SUBMISSION_NOT_RETRYABLE', '当前版本提交状态不可重试')
             if getattr(submission, 'submission_mode', 'new_round') == 'append':
@@ -556,7 +560,7 @@ class ShotGridVersionSubmissionService:
                 )
             elif task.task_status not in {'in_progress', 'revision', 'pending_review'}:
                 raise shot_grid_error(409, 'SG_INVALID_STATE_TRANSITION', '任务当前状态不能重试新轮次')
-            task_context = await cls._require_task_context(db, row['task_id'])
+            task_context = await cls._require_task_context(db, row['task_id'], actor_id)
             cls._require_context_ready(task_context)
             submission_files = await ShotGridVersionSubmissionDao.get_submission_files(
                 db,
@@ -673,7 +677,7 @@ class ShotGridVersionSubmissionService:
                 )
             elif task.task_status not in {'in_progress', 'revision', 'pending_review'}:
                 raise shot_grid_error(409, 'SG_INVALID_STATE_TRANSITION', '任务当前状态不能提交新版本')
-            task_context = await cls._require_task_context(db, submission.task_id)
+            task_context = await cls._require_task_context(db, submission.task_id, submission.submitted_by)
             cls._require_context_ready(task_context)
             submission_files = await ShotGridVersionSubmissionDao.get_submission_files(
                 db,
@@ -1161,8 +1165,7 @@ class ShotGridVersionSubmissionService:
         task: Any,
         actor_id: int,
     ) -> None:
-        assignee_user_id = task.assignee_user_id if hasattr(task, 'assignee_user_id') else task['assignee_user_id']
-        if not access.has_role('creator') or access.user_id != actor_id or assignee_user_id != actor_id:
+        if not access.has_role('creator') or access.user_id != actor_id or actor_id not in task_assignee_ids(task):
             raise shot_grid_error(
                 403,
                 'SG_PROJECT_ACCESS_DENIED',
@@ -1188,7 +1191,7 @@ class ShotGridVersionSubmissionService:
     ) -> None:
         if access.has_all_scope or access.has_role('director'):
             return
-        if not access.has_role('creator') or row['submitted_by'] != actor_id or row['assignee_user_id'] != actor_id:
+        if not access.has_role('creator') or row['submitted_by'] != actor_id or actor_id not in task_assignee_ids(row):
             raise shot_grid_error(403, 'SG_PROJECT_ACCESS_DENIED', '无权访问该版本提交')
 
     @staticmethod
@@ -1289,8 +1292,8 @@ class ShotGridVersionSubmissionService:
             raise shot_grid_error(409, 'SG_VERSION_SOURCE_FILE_CHANGED', '平台源文件摘要或大小已发生变化')
 
     @classmethod
-    async def _require_task_context(cls, db: AsyncSession, task_id: int) -> dict[str, Any]:
-        context = await ShotGridVersionSubmissionDao.get_task_creation_context(db, task_id)
+    async def _require_task_context(cls, db: AsyncSession, task_id: int, actor_id: int) -> dict[str, Any]:
+        context = await ShotGridVersionSubmissionDao.get_task_creation_context(db, task_id, actor_id)
         if context is None:
             raise shot_grid_error(404, 'SG_TASK_NOT_FOUND', '任务不存在或目录绑定不完整')
         return context

@@ -787,10 +787,10 @@ describe('镜头管理真实列表页', () => {
       expect(dialog.exists()).toBe(true)
       expect(dialog.props('shot').shotId).toBe(41)
       expect(wrapper.findComponent(ShotDetailView).exists()).toBe(false)
-      await setElSelectValue(dialog.findComponent(ElSelect), '7')
+      await setElSelectValue(dialog.findComponent(ElSelect), [7])
       await dialog.findAllComponents(ElButton).find(item => buttonLabel(item) === (withTask ? '确认改派' : '确认分配制作人')).trigger('click')
       await flushPromises()
-      expect(assignShotTask).toHaveBeenCalledWith(8, 41, withTask ? { assigneeUserId: 7, taskLockVersion: 6 } : { assigneeUserId: 7 })
+      expect(assignShotTask).toHaveBeenCalledWith(8, 41, withTask ? { assigneeUserIds: [7], taskLockVersion: 6 } : { assigneeUserIds: [7] })
       expect(wrapper.findComponent(ShotAssignDialog).exists()).toBe(false)
     } finally { wrapper.unmount() }
   })
@@ -895,7 +895,7 @@ describe('镜头管理真实列表页', () => {
       expect(button.props('disabled')).toBe(false)
       await button.trigger('click'); await flushPromises()
       const context = wrapper.getComponent({ name: 'ProductionAdjustmentDialog' }).props('context')
-      expect(context.initialFields).toEqual(['assigneeUserId'])
+      expect(context.initialFields).toEqual(['assigneeUserIds'])
       expect(context.shots.map(row => [row.taskId, row.taskLockVersion, row.lockVersion])).toEqual([[141, 3, 2], [142, 3, 2]])
       expect(batchAssignShotTasks).not.toHaveBeenCalled()
     } finally { wrapper.unmount() }
@@ -1917,14 +1917,14 @@ describe('镜头管理真实列表页', () => {
     await flushPromises()
     expect(document.body.textContent).toContain('拟分配制作人')
     const batchAssignForm = wrapper.findAllComponents(ElForm).find(form => form.attributes('aria-label') === '镜头批量分配表单')
-    expect(batchAssignForm.props('rules')).toHaveProperty('assigneeUserId')
+    expect(batchAssignForm.props('rules')).toHaveProperty('assigneeUserIds')
     const confirmButton = [...document.body.querySelectorAll('button')]
       .find(button => button.textContent.includes('确认重新分配'))
     confirmButton.click()
     await flushPromises()
     expect(batchAssignShotTasks).not.toHaveBeenCalled()
 
-    await setElSelectValue(batchAssignForm.findComponent(ElSelect), '7')
+    await setElSelectValue(batchAssignForm.findComponent(ElSelect), ['7'])
     await batchAssignForm.findAllComponents(ElButton).find(button => button.text() === '应用到勾选项').trigger('click')
     await flushPromises()
     let resolveAssignment
@@ -1932,7 +1932,7 @@ describe('镜头管理真实列表页', () => {
     confirmButton.click()
     await flushPromises()
 
-    expect(batchAssignShotTasks).toHaveBeenCalledWith(8, 7, [
+    expect(batchAssignShotTasks).toHaveBeenCalledWith(8, [7], [
       { shotId: 41, taskLockVersion: 4 }
     ])
     expect(shotRowCheckboxes(wrapper)[0].element.disabled).toBe(true)
@@ -1958,15 +1958,15 @@ describe('镜头管理真实列表页', () => {
       await flushPromises()
       const form = wrapper.findAllComponents(ElForm).find(item => item.attributes('aria-label') === '镜头批量分配表单')
       const selects = form.findAllComponents(ElSelect)
-      for (let i = 0; i < 3; i++) await setElSelectValue(selects[i + 1], String(i + 7))
+      for (let i = 0; i < 3; i++) await setElSelectValue(selects[i + 1], [String(i + 7)])
       expect(form.text()).toContain('制作人7 1 项')
       expect(batchAssignShotTasks).not.toHaveBeenCalled()
-      batchAssignShotTasks.mockImplementation((_project, userId) => userId === 8 && failSecond ? Promise.reject({ httpStatus: 409, message: '版本冲突' }) : Promise.resolve({ data: {} }))
+      batchAssignShotTasks.mockImplementation((_project, userId) => userId[0] === 8 && failSecond ? Promise.reject({ httpStatus: 409, message: '版本冲突' }) : Promise.resolve({ data: {} }))
       const confirm = [...document.body.querySelectorAll('button')].find(button => button.textContent.includes('确认重新分配'))
       confirm.click()
       await flushPromises()
-      expect(batchAssignShotTasks).toHaveBeenNthCalledWith(1, 8, 7, [{ shotId: 41, taskLockVersion: 4 }])
-      expect(batchAssignShotTasks).toHaveBeenNthCalledWith(2, 8, 8, [{ shotId: 42, taskLockVersion: 4 }])
+      expect(batchAssignShotTasks).toHaveBeenNthCalledWith(1, 8, [7], [{ shotId: 41, taskLockVersion: 4 }])
+      expect(batchAssignShotTasks).toHaveBeenNthCalledWith(2, 8, [8], [{ shotId: 42, taskLockVersion: 4 }])
       expect(batchAssignShotTasks).toHaveBeenCalledTimes(failSecond ? 2 : 3)
       if (failSecond) {
         expect(document.body.textContent).toContain('已分配')
@@ -2374,8 +2374,8 @@ describe('镜头 Element Plus 表单契约', () => {
     const formItem = prop => formItems.find(item => item.props('prop') === prop)
     const submitButton = wrapper.findAllComponents(ElButton).find(button => buttonLabel(button) === '确认分配制作人')
 
-    expect(form.props('rules')).toMatchObject({ assigneeUserId: expect.any(Array) })
-    expect(formItems.map(item => item.props('prop'))).toEqual(['assigneeUserId'])
+    expect(form.props('rules')).toMatchObject({ assigneeUserIds: expect.any(Array) })
+    expect(formItems.map(item => item.props('prop'))).toEqual(['assigneeUserIds'])
     expect(wrapper.find('textarea').exists()).toBe(false)
     const productionInfo = wrapper.find('.assign-form__production')
     expect(productionInfo.text()).toContain('完整制作信息')
@@ -2397,19 +2397,19 @@ describe('镜头 Element Plus 表单契约', () => {
     await flushPromises()
     expect(assignShotTask).not.toHaveBeenCalled()
 
-    await setElSelectValue(formItem('assigneeUserId').findComponent(ElSelect), '7')
+    await setElSelectValue(formItem('assigneeUserIds').findComponent(ElSelect), [7])
     await flushPromises()
     await submitButton.trigger('click')
     await flushPromises()
 
     expect(assignShotTask).toHaveBeenCalledWith(8, 41, {
-      assigneeUserId: 7
+      assigneeUserIds: [7]
     })
     expect(wrapper.emitted('assigned')).toHaveLength(1)
 
     await wrapper.findAllComponents(ElButton).find(button => buttonLabel(button) === '取消').trigger('click')
     await flushPromises()
-    expect(form.props('model')).toMatchObject({ assigneeUserId: '' })
+    expect(form.props('model')).toMatchObject({ assigneeUserIds: [] })
     expect(wrapper.emitted('close')).toHaveLength(1)
     wrapper.unmount()
   })
@@ -2433,7 +2433,7 @@ describe('镜头 Element Plus 表单契约', () => {
       global: { components: formComponents, stubs: { ProjectModal: projectModalStub } }
     })
 
-    expect(wrapper.findAllComponents(ElFormItem).map(item => item.props('prop'))).toEqual(['assigneeUserId'])
+    expect(wrapper.findAllComponents(ElFormItem).map(item => item.props('prop'))).toEqual(['assigneeUserIds'])
     expect(wrapper.find('.assign-form__production').exists()).toBe(false)
     expect(wrapper.find('.assign-form__summary').text()).toContain(shotRow.description)
     expect(wrapper.find('.assign-form__current').text()).toContain('杨景锋')

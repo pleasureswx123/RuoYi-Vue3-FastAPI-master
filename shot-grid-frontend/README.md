@@ -346,4 +346,4 @@ npm.cmd run build:desktop
 
 网页构建使用本目录的 npm 锁文件，运行 `npm.cmd run build:prod` 生成 `dist/`。网页镜像只安装这份锁文件中的依赖。
 
-`build:desktop` 会按 `src-tauri/package-lock.json` 安装专用 Tauri CLI，生成 `dist-desktop/` 并打包。NSIS 安装程序位于 `src-tauri/target/release/bundle/nsis/`。新版本通过分发新安装包升级。更换公司服务地址时，需要核对桌面壳的网关与前端部署前缀，并重新构建安装包。
+`build:desktop` 会提示输入版本号和更新说明，按锁文件安装 Tauri CLI，构建 Windows 安装包，随后自动签名并发布到内网。安装程序位于 `src-tauri/target/release/bundle/nsis/`。看到“已发布”后，使用者可在桌面端检查更新。指定版本、仅本地试打包和上传失败后的重试方式见[桌面版本发布说明](../deploy/桌面版本发布.md)。

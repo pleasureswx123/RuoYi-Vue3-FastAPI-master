@@ -32,7 +32,7 @@ const form = reactive({ keys: [], mode: 'common', common: {}, individual: {}, re
 const editableFields = adjustmentFields.filter(field => context.permissions.includes('*:*:*') || context.permissions.includes(field.permission))
 const initialFields = (context.initialFields || []).filter(key => editableFields.some(field => field.key === key))
 const { referenceAttachments, addReferenceFile, removeReferenceFile, resetReferenceAttachments, uploadPendingReferenceFiles } = useReviewReferenceAttachments({ canEdit: () => !disabled.value, isCurrent: () => current() })
-const commonKeys = ['description', 'assigneeUserId', 'durationMs', 'expectedRange']
+const commonKeys = ['description', 'assigneeUserIds', 'durationMs', 'expectedRange']
 const commonFields = commonKeys.map(key => editableFields.find(field => field.key === key)).filter(Boolean)
 const moreFields = editableFields.filter(field => !commonKeys.includes(field.key) && field.type !== 'references')
 const canEditReferences = editableFields.some(field => field.type === 'references')
@@ -43,7 +43,7 @@ const activeKeys = computed(() => single ? editableFields.filter(field => {
   return comparable(form.common[field.key]) !== comparable(rows.value[0].before[field.key])
 }).map(field => field.key) : form.keys)
 const fieldSections = computed(() => [
-  { title: '任务安排', layout: 'schedule', keys: ['expectedRange', 'assigneeUserId', 'priority'] },
+  { title: '任务安排', layout: 'schedule', keys: ['expectedRange', 'assigneeUserIds', 'priority'] },
   { title: '制作内容', layout: 'content', keys: ['description', 'durationMs'] },
   { title: '镜头参数', layout: 'camera', keys: ['shotSize', 'cameraPosition', 'focalLength', 'cameraMovement'] },
   { title: '补充说明', keys: ['dialogue', 'soundEffect', 'colorReference', 'remark'] },
@@ -85,7 +85,7 @@ function fieldRules(field) {
     if (single && !activeKeys.value.includes(field.key)) return done()
     let message = ''
     if (field.type === 'range' && (!Array.isArray(value) || value.length !== 2 || value.some(item => !item || !Number.isFinite(new Date(item).getTime())) || new Date(value[1]) <= new Date(value[0]))) message = '请选择完整且结束晚于开始的计划时间'
-    if (field.type === 'member' && !context.members.some(member => member.userId === value)) message = '请选择有效制作人'
+    if (field.type === 'member' && (!value?.length || !value.every(id => context.members.some(member => member.userId === id)))) message = '请选择有效制作人'
     if (field.type === 'priority' && !['low', 'normal', 'high', 'urgent'].includes(value)) message = '请选择优先级'
     if (field.type === 'number' && (!Number.isSafeInteger(value) || value < 0)) message = '请填写有效时长，最多保留三位小数（秒）'
     if (field.max && String(value || '').length > field.max) message = `最多 ${field.max} 字`
@@ -140,7 +140,7 @@ function valuesFor(row) { return form.mode === 'common' ? form.common : form.ind
 function display(field, value) {
   if (field.type === 'references') return value?.map(file => file.originalName).join('、') || '无'
   if (field.type === 'range') return value?.length === 2 ? value.join(' 至 ').replaceAll('T', ' ') : '未设置'
-  if (field.type === 'member') return context.members.find(member => member.userId === value)?.userName || String(value)
+  if (field.type === 'member') return (value || []).map(id => context.members.find(member => member.userId === id)?.userName || String(id)).join('、')
   if (field.type === 'priority') return { low: '低', normal: '普通', high: '高', urgent: '紧急' }[value]
   return String(value ?? '').trim() || '（清空）'
 }

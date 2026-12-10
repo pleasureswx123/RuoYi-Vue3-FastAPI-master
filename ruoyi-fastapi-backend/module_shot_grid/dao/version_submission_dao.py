@@ -138,9 +138,12 @@ class ShotGridVersionSubmissionDao:
         )
 
     @classmethod
-    async def get_task_creation_context(cls, db: AsyncSession, task_id: int) -> dict[str, Any] | None:
+    async def get_task_creation_context(
+        cls, db: AsyncSession, task_id: int, actor_id: int | None = None
+    ) -> dict[str, Any] | None:
         """读取命名、目录、负责人和源文件授权所需的任务上下文。"""
 
+        producer_id = ShotGridTask.assignee_user_id if actor_id is None else actor_id
         target_aggregate_type = case(
             (ShotGridTask.task_kind == 'shot_video', 'shot'),
             else_='asset',
@@ -169,6 +172,7 @@ class ShotGridVersionSubmissionDao:
                 ShotGridTask.task_name,
                 ShotGridTask.task_status,
                 ShotGridTask.assignee_user_id,
+                ShotGridTask.additional_assignee_ids,
                 ShotGridTask.shot_id,
                 ShotGridTask.asset_item_id,
                 ShotGridProject.project_code,
@@ -214,10 +218,10 @@ class ShotGridVersionSubmissionDao:
                 ShotGridProjectMember,
                 and_(
                     ShotGridProjectMember.project_id == ShotGridTask.project_id,
-                    ShotGridProjectMember.user_id == ShotGridTask.assignee_user_id,
+                    ShotGridProjectMember.user_id == producer_id,
                 ),
             )
-            .join(SysUser, SysUser.user_id == ShotGridTask.assignee_user_id)
+            .join(SysUser, SysUser.user_id == producer_id)
             .outerjoin(
                 ShotGridShot,
                 and_(
@@ -475,6 +479,7 @@ class ShotGridVersionSubmissionDao:
                 ShotGridVersionSubmission.create_time,
                 ShotGridVersionSubmission.update_time,
                 ShotGridTask.assignee_user_id,
+                ShotGridTask.additional_assignee_ids,
                 ShotGridTask.task_status,
                 ShotGridVersion.version_id,
                 ShotGridVersion.version_status,

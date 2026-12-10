@@ -39,6 +39,7 @@ from module_shot_grid.entity.do.review_do import (
     ShotGridReviewListVersion,
     ShotGridVersionCandidateSelection,
 )
+from module_shot_grid.entity.do.task_do import task_assignee_ids
 from module_shot_grid.entity.vo.access_vo import ShotGridProjectAccessModel
 from module_shot_grid.entity.vo.common_vo import ShotGridLockVersionModel
 from module_shot_grid.entity.vo.review_vo import (
@@ -232,7 +233,7 @@ class ShotGridReviewService:
         values = cls._version_list_values(row)
         values['can_edit_generation_prompt'] = bool(
             context.get('project_status') != 'archived'
-            and cls._can_edit_prompt(access, context.get('assignee_user_id'), current_user)
+            and cls._can_edit_prompt(access, task_assignee_ids(context), current_user)
         )
         values['ai_params'] = row.get('ai_params') if access.has_all_scope or access.has_role('director') else None
         values['production_target'] = cls._version_production_target(row)
@@ -331,12 +332,12 @@ class ShotGridReviewService:
 
     @staticmethod
     def _can_edit_prompt(
-        access: ShotGridProjectAccessModel, assignee_id: int | None, current_user: CurrentUserModel
+        access: ShotGridProjectAccessModel, assignee_ids: list[int], current_user: CurrentUserModel
     ) -> bool:
         permissions = current_user.permissions
         return bool(
             access.has_role('creator')
-            and access.user_id == assignee_id
+            and access.user_id in assignee_ids
             and ('shotgrid:version:add' in permissions or '*:*:*' in permissions)
         )
 
@@ -353,7 +354,7 @@ class ShotGridReviewService:
         context, access = await cls._resolve_version_access(db, version_id, current_user)
         try:
             project_id, task, _, access = await cls._lock_version_graph(db, context, current_user, access)
-            if not cls._can_edit_prompt(access, task.assignee_user_id, current_user):
+            if not cls._can_edit_prompt(access, task_assignee_ids(task), current_user):
                 raise shot_grid_error(403, 'SG_PROJECT_ACCESS_DENIED', '只有当前任务制作人可以补充提示词')
             candidate = await ShotGridReviewDao.get_candidate_for_update(
                 db, project_id=project_id, version_id=version_id, candidate_id=candidate_id
@@ -1556,32 +1557,36 @@ class ShotGridReviewService:
                 },
             )
             if issue_id is None:
-                recipient = int(task.assignee_user_id)
-                db.add(
-                    ShotGridFeedbackMessage(
-                        recipient_id=recipient,
-                        version_id=version_id,
-                        event_key=f'append:{note.note_id}',
-                        sender_name=actor_name,
-                        issues=[
-                            {
-                                'issueId': note.note_id,
-                                'content': note.content,
-                                'candidateId': candidate_id,
-                                'mediaTimeMs': note.media_time_ms,
-                                'annotations': note.annotations,
-                                'referenceFiles': [file.model_dump(mode='json', by_alias=True) for file in references],
-                            }
-                        ],
+                task_recipients = task_assignee_ids(task)
+                for recipient in task_recipients:
+                    db.add(
+                        ShotGridFeedbackMessage(
+                            recipient_id=recipient,
+                            version_id=version_id,
+                            event_key=f'append:{note.note_id}',
+                            sender_name=actor_name,
+                            issues=[
+                                {
+                                    'issueId': note.note_id,
+                                    'content': note.content,
+                                    'candidateId': candidate_id,
+                                    'mediaTimeMs': note.media_time_ms,
+                                    'annotations': note.annotations,
+                                    'referenceFiles': [
+                                        file.model_dump(mode='json', by_alias=True) for file in references
+                                    ],
+                                }
+                            ],
+                        )
                     )
-                )
             await db.commit()
         except Exception:
             await db.rollback()
             raise
 
         if issue_id is None:
-            await publish_inbox_changed(recipient)
+            for recipient in task_recipients:
+                await publish_inbox_changed(recipient)
         await publish_version_changed(version_id, 'issue.updated' if issue_id is not None else 'issue.appended')
         return result
 
@@ -2100,7 +2105,7 @@ class ShotGridReviewService:
                 final_delivery=final_delivery,
             )
             if command.action_type == 'reject':
-                recipient = int(task.assignee_user_id)
+                task_recipients = task_assignee_ids(task)
                 details = [*published_issues]
                 remaining = [
                     note
@@ -2136,17 +2141,18 @@ class ShotGridReviewService:
                 )
                 if command.reason:
                     details.append({'content': command.reason})
-                db.add(
-                    ShotGridFeedbackMessage(
-                        recipient_id=recipient,
-                        version_id=version_id,
-                        event_key=f'reject:{action.action_id}',
-                        sender_name=actor_name,
-                        issues=details,
+                for recipient in task_recipients:
+                    db.add(
+                        ShotGridFeedbackMessage(
+                            recipient_id=recipient,
+                            version_id=version_id,
+                            event_key=f'reject:{action.action_id}',
+                            sender_name=actor_name,
+                            issues=details,
+                        )
                     )
-                )
                 if recipients is not None:
-                    recipients.add(recipient)
+                    recipients.update(task_recipients)
             action.result_snapshot = result.model_dump(mode='json')
             await cls._audit(
                 db,
@@ -2196,7 +2202,8 @@ class ShotGridReviewService:
 
         if commit:
             if command.action_type == 'reject':
-                await publish_inbox_changed(recipient)
+                for recipient in task_recipients:
+                    await publish_inbox_changed(recipient)
             await publish_version_changed(version_id, f'review.{command.action_type}')
         return result
 

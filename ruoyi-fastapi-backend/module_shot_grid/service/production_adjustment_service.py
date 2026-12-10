@@ -9,6 +9,7 @@ from module_admin.entity.vo.user_vo import CurrentUserModel
 from module_shot_grid.dao.project_audit_dao import ShotGridProjectAuditDao
 from module_shot_grid.dao.task_dao import ShotGridTaskDao
 from module_shot_grid.dao.task_schedule_dao import ShotGridTaskScheduleDao
+from module_shot_grid.entity.do.task_do import task_assignee_ids
 from module_shot_grid.entity.do.task_schedule_change_do import ShotGridTaskScheduleChange
 from module_shot_grid.entity.vo.production_adjustment_vo import (
     ShotGridAssetProductionAdjustmentModel,
@@ -21,7 +22,14 @@ from module_shot_grid.service.task_reference_service import ShotGridTaskReferenc
 from module_shot_grid.service.task_schedule_service import ShotGridTaskScheduleService
 from module_shot_grid.service.task_service import ShotGridTaskService
 
-TASK_FIELDS = {'assignee_user_id', 'priority', 'expected_start_time', 'expected_end_time'}
+TASK_FIELDS = {
+    'assignee_user_ids',
+    'additional_assignee_ids',
+    'assignee_user_id',
+    'priority',
+    'expected_start_time',
+    'expected_end_time',
+}
 REFERENCE_TEXT_LIMIT = 10000
 TASK_STORAGE_FIELDS = TASK_FIELDS | {'reference_description'}
 
@@ -96,7 +104,17 @@ class ShotGridProductionAdjustmentService:
                 changes = item.changes.model_dump(exclude_unset=True)
                 if set(changes) - task_fields:
                     cls._permission(current_user, 'shotgrid:asset:edit' if asset_mode else 'shotgrid:shot:edit')
+                if 'assignee_user_ids' in changes:
+                    selected = changes.pop('assignee_user_ids')
+                    changes['assignee_user_id'] = selected[0]
+                    changes['additional_assignee_ids'] = selected[1:]
                 if 'assignee_user_id' in changes:
+                    if not asset_mode:
+                        changes.setdefault('additional_assignee_ids', [])
+                        for user_id in changes['additional_assignee_ids']:
+                            member = await ShotGridTaskDao.get_assignable_member(db, project_id, user_id)
+                            if not member or not member.get('producer_code'):
+                                raise shot_grid_error(422, 'SG_ASSIGNEE_INVALID', '所选制作人必须是有效项目制作人')
                     if asset_mode and task.task_status != 'not_started':
                         raise shot_grid_error(
                             409, 'SG_ADJUST_STATE', '已开工分项禁止普通改派，待修改任务请通过修改交接更换制作人'
@@ -139,18 +157,24 @@ class ShotGridProductionAdjustmentService:
             conflicts = []
             for item, task, _shot, _before, _schedule in locked:
                 if (
-                    not (item.changes.model_fields_set & {'assignee_user_id', 'expected_start_time'})
+                    not (
+                        item.changes.model_fields_set & {'assignee_user_ids', 'assignee_user_id', 'expected_start_time'}
+                    )
                     or not task.expected_start_time
                 ):
                     continue
-                ids = await ShotGridTaskScheduleDao.find_overlap_task_ids(
-                    db,
-                    project_id=project_id,
-                    task_id=task.task_id,
-                    assignee_user_id=task.assignee_user_id,
-                    start_time=task.expected_start_time,
-                    end_time=task.expected_end_time,
-                )
+                ids = []
+                for user_id in task_assignee_ids(task):
+                    matches = await ShotGridTaskScheduleDao.find_overlap_task_ids(
+                        db,
+                        project_id=project_id,
+                        task_id=task.task_id,
+                        assignee_user_id=user_id,
+                        start_time=task.expected_start_time,
+                        end_time=task.expected_end_time,
+                    )
+                    ids.extend(matches)
+                ids = sorted(set(ids))
                 if ids:
                     conflicts.append({'taskId': task.task_id, 'conflictTaskIds': sorted(ids)})
             # 允许人员排期重叠，实际重叠任务仍写入排期历史。

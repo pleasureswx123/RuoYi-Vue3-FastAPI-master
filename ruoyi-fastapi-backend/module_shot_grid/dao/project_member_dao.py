@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from module_admin.entity.do.dept_do import SysDept
 from module_admin.entity.do.user_do import SysUser
 from module_shot_grid.entity.do.project_do import ShotGridProject, ShotGridProjectMember, ShotGridProjectMemberRole
-from module_shot_grid.entity.do.task_do import ShotGridTask
+from module_shot_grid.entity.do.task_do import ShotGridTask, assigned_to
 from module_shot_grid.entity.vo.project_member_vo import ProjectRole
 
 
@@ -241,7 +241,7 @@ class ShotGridProjectMemberDao:
                     .select_from(ShotGridTask)
                     .where(
                         ShotGridTask.project_id == project_id,
-                        ShotGridTask.assignee_user_id == user_id,
+                        assigned_to(ShotGridTask, user_id),
                         ShotGridTask.del_flag == '0',
                         ShotGridTask.task_status.in_(
                             ('not_started', 'preparing', 'in_progress', 'pending_review', 'revision')

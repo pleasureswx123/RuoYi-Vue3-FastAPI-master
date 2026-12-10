@@ -509,7 +509,7 @@ defineExpose({ open })
 .batch-feedback-steps { margin-top: 18px; }
 .batch-feedback-intro { padding: 14px 0 8px; }
 .batch-feedback-intro h3 { margin: 0 0 6px; font-size: 16px; }
-.batch-feedback-intro h3:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 3px; }
+
 .batch-feedback-intro p, .batch-feedback-workspace-heading p { margin: 0; }
 .batch-feedback-intro p { color: var(--el-text-color-secondary); line-height: 1.6; }
 .batch-feedback-form { display: flex; flex-direction: column; flex: 1; min-height: 0; }

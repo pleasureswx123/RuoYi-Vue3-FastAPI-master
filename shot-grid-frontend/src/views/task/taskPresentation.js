@@ -80,7 +80,7 @@ export function taskTimeReminder(task, now = new Date()) {
 export function taskAssigneeLabel(assignee) {
   if (!assignee) return '未分配'
   const name = assignee.userName || assignee.nickName || `用户 ${assignee.userId || '—'}`
-  return name
+  return [name, ...(assignee.additionalNames || [])].join('、')
 }
 
 export function taskErrorState(error, fallbackTitle = '任务加载失败') {

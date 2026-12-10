@@ -1181,7 +1181,7 @@ onBeforeUnmount(() => {
 .asset-toolbar span { color: var(--sg-text-muted); font-size: 11px; }
 .asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 13px; min-height: 120px; }
 .asset-card { overflow: hidden; cursor: pointer; background: var(--sg-surface); border-color: var(--sg-border); border-radius: var(--sg-radius-md); transition: .18s ease; }
-.asset-card:hover, .asset-card:focus { border-color: var(--sg-border-strong); transform: translateY(-2px); outline: 0; }
+.asset-card:hover { border-color: var(--sg-border-strong); transform: translateY(-2px); outline: 0; }
 .asset-card header, .asset-card footer { display: flex; align-items: center; justify-content: space-between; }
 .asset-card header { padding: 12px 14px 0; }
 .asset-card h3, .asset-card p { margin: 0; padding: 0 14px; }

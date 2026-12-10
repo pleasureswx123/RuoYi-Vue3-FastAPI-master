@@ -12,18 +12,27 @@ from sqlalchemy import select
 
 from module_admin.entity.do.file_do import SysFileInfo
 from module_shot_grid.dao.final_delivery_dao import ShotGridFinalDeliveryDao
+from module_shot_grid.dao.project_member_dao import ShotGridProjectMemberDao
 from module_shot_grid.dao.target_purge_graph_dao import ShotGridTargetPurgeGraphDao
 from module_shot_grid.dao.target_purge_manifest_dao import ShotGridTargetPurgeManifestDao
 from module_shot_grid.dao.version_submission_dao import ShotGridVersionSubmissionDao
 from module_shot_grid.entity.do.final_delivery_do import ShotGridFinalDelivery
-from module_shot_grid.entity.do.project_do import ShotGridEpisode, ShotGridProject, ShotGridScene, ShotGridShot
+from module_shot_grid.entity.do.project_do import (
+    ShotGridEpisode,
+    ShotGridProject,
+    ShotGridProjectMember,
+    ShotGridScene,
+    ShotGridShot,
+)
 from module_shot_grid.entity.do.review_do import ShotGridNote, ShotGridReviewAction, ShotGridReviewList
 from module_shot_grid.entity.do.task_do import ShotGridTask
 from module_shot_grid.entity.do.version_do import ShotGridVersion
+from module_shot_grid.entity.vo.production_adjustment_vo import ShotGridProductionAdjustmentModel
 from module_shot_grid.entity.vo.review_vo import ShotGridIssueAppendModel, ShotGridReviewActionCreateModel
-from module_shot_grid.entity.vo.task_vo import ShotGridTaskAssignModel
+from module_shot_grid.entity.vo.task_vo import ShotGridMineTaskListQueryModel, ShotGridTaskAssignModel
 from module_shot_grid.entity.vo.version_submission_vo import ShotGridVersionSubmissionCreateModel
 from module_shot_grid.exceptions import ShotGridDomainException
+from module_shot_grid.service.production_adjustment_service import ShotGridProductionAdjustmentService
 from module_shot_grid.service.project_access_service import ShotGridProjectAccessService
 from module_shot_grid.service.review_service import ShotGridReviewService as Review
 from module_shot_grid.service.storage_worker_service import ShotGridStorageWorkerService
@@ -304,3 +313,47 @@ async def test_completed_feedback_failure_preserves_final(pg_sessions: SessionFa
         assert list(await db.scalars(select(ShotGridNote))) == []
         delivery = await db.scalar(select(ShotGridFinalDelivery).where(ShotGridFinalDelivery.version_id == version_id))
         assert delivery.delivery_status == 'pending'
+
+
+async def test_two_creators_submit_successive_versions(pg_sessions: SessionFactory) -> None:
+
+    task_id = await prepare_shot(pg_sessions)
+    async with pg_sessions() as db:
+        db.add(ShotGridProjectMember(project_id=PROJECT_ID, user_id=OUTSIDER_ID, project_role='creator'))
+        await db.flush()
+        await ShotGridProjectMemberDao.replace_roles(db, PROJECT_ID, OUTSIDER_ID, ['creator'], '测试')
+        await db.commit()
+        task = await db.get(ShotGridTask, task_id)
+        shot = await db.get(ShotGridShot, SHOT_ID)
+        item = {
+            'taskId': task_id,
+            'shotId': SHOT_ID,
+            'lockVersion': task.lock_version,
+            'shotLockVersion': shot.lock_version,
+        }
+
+        async def assign(ids: list[int]) -> None:
+            await ShotGridProductionAdjustmentService.adjust(
+                db,
+                PROJECT_ID,
+                ShotGridProductionAdjustmentModel(items=[{**item, 'changes': {'assigneeUserIds': ids}}]),
+                _user(permissions=['shotgrid:task:assign', 'shotgrid:task:edit']),
+            )
+
+        await assign([CREATOR_ID, OUTSIDER_ID])
+        item['lockVersion'] += 1
+        await assign([OUTSIDER_ID])
+        with pytest.raises(ShotGridDomainException):
+            await submit(pg_sessions, task_id, user_id=CREATOR_ID)
+        item['lockVersion'] += 1
+        await assign([CREATOR_ID, OUTSIDER_ID])
+    for index, user_id in enumerate([CREATOR_ID, OUTSIDER_ID], 1):
+        async with pg_sessions() as db:
+            page = await ShotGridTaskService.get_mine_task_page(db, ShotGridMineTaskListQueryModel(), _user(user_id))
+            matches = [row for row in page.rows if row.task_id == task_id]
+            assert len(matches) == 1 and matches[0].assignee.additional_user_ids == [OUTSIDER_ID]
+        accepted = await submit(pg_sessions, task_id, user_id=user_id)
+        version_id, _ = await _publish(pg_sessions, accepted.submission_id)
+        async with pg_sessions() as db:
+            version = await db.get(ShotGridVersion, version_id)
+            assert (version.task_id, version.version_no, version.submitted_by) == (task_id, index, user_id)

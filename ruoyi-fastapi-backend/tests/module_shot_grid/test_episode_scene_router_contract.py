@@ -3,6 +3,8 @@ from module_shot_grid.controller.episode_scene_controller import episode_scene_c
 from module_shot_grid.dependencies.project_access import CheckShotGridProjectAccess, CheckShotGridProjectRole
 
 EXPECTED_ROUTES = {
+    ('DELETE', '/shot-grid/projects/{projectId}/episodes/{episodeId}'): 'shotgrid:episode:archive',
+    ('DELETE', '/shot-grid/projects/{projectId}/scenes/{sceneId}'): 'shotgrid:scene:archive',
     ('GET', '/shot-grid/projects/{projectId}/episodes'): 'shotgrid:episode:list',
     ('POST', '/shot-grid/projects/{projectId}/episodes'): 'shotgrid:episode:add',
     ('PUT', '/shot-grid/projects/{projectId}/episodes/{episodeId}'): 'shotgrid:episode:edit',

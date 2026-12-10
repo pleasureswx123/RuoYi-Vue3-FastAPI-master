@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, String, and_, asc, case, cast, desc, exists, func, or_, select
+from sqlalchemy import DateTime, String, and_, any_, asc, case, cast, desc, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql import Select
@@ -17,7 +17,7 @@ from module_shot_grid.entity.do.project_do import (
     ShotGridShot,
 )
 from module_shot_grid.entity.do.storage_do import ShotGridProjectStorage, ShotGridStorageOperation
-from module_shot_grid.entity.do.task_do import ShotGridTask
+from module_shot_grid.entity.do.task_do import ShotGridTask, assigned_to
 from module_shot_grid.entity.do.version_do import ShotGridVersion, ShotGridVersionSubmission
 from module_shot_grid.entity.vo.task_vo import (
     ShotGridMineTaskListQueryModel,
@@ -103,6 +103,12 @@ class ShotGridTaskDao:
                 ShotGridTask.task_name,
                 ShotGridTask.task_kind,
                 ShotGridTask.assignee_user_id,
+                ShotGridTask.additional_assignee_ids,
+                select(func.array_agg(SysUser.user_name))
+                .where(SysUser.user_id == any_(ShotGridTask.additional_assignee_ids))
+                .correlate(ShotGridTask)
+                .scalar_subquery()
+                .label('additional_assignee_names'),
                 ShotGridTask.task_status,
                 ShotGridTask.priority,
                 ShotGridTask.due_date,
@@ -227,9 +233,13 @@ class ShotGridTaskDao:
             statement = statement.where(ShotGridTask.project_id == project_id)
         if mine_user_id is not None:
             statement = statement.where(
-                ShotGridTask.assignee_user_id == mine_user_id,
-                assignee_member.user_id == mine_user_id,
-                assignee_member.member_status == 'active',
+                assigned_to(ShotGridTask, mine_user_id),
+                exists().where(
+                    ShotGridProjectMember.project_id == ShotGridTask.project_id,
+                    ShotGridProjectMember.user_id == mine_user_id,
+                    ShotGridProjectMember.member_status == 'active',
+                    ShotGridProjectMember.has_role('creator'),
+                ),
             )
 
         keyword = query.keyword.strip() if query.keyword else None
@@ -269,7 +279,7 @@ class ShotGridTaskDao:
         if mine_user_id is None and scope == 'mine':
             raise ValueError('scope=mine 必须由服务端提供当前用户范围')
         if assignee_user_id is not None:
-            statement = statement.where(ShotGridTask.assignee_user_id == assignee_user_id)
+            statement = statement.where(assigned_to(ShotGridTask, assignee_user_id))
 
         statement = statement.where(*production_period_conditions(ShotGridTask, query))
         if getattr(query, 'project_id', None) is not None:

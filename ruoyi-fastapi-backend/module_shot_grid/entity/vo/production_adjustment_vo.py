@@ -6,6 +6,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 from module_shot_grid.entity.vo.common_vo import ShotGridApiModel, ShotGridLockVersionModel
 from module_shot_grid.entity.vo.shot_crud_vo import SQL_BIGINT_MAX, _strip_optional_text
 from module_shot_grid.entity.vo.task_schedule_vo import BusinessDateTime
+from module_shot_grid.entity.vo.task_vo import validate_assignees
 
 
 class ShotGridProductionChanges(ShotGridApiModel):
@@ -23,6 +24,7 @@ class ShotGridProductionChanges(ShotGridApiModel):
             raise ValueError('参考文件不能重复')
         return ids
 
+    assignee_user_ids: list[int] | None = None
     assignee_user_id: int | None = Field(default=None, gt=0, le=SQL_BIGINT_MAX)
     priority: Literal['low', 'normal', 'high', 'urgent'] | None = None
     expected_start_time: BusinessDateTime | None = None
@@ -58,6 +60,10 @@ class ShotGridProductionChanges(ShotGridApiModel):
     @model_validator(mode='after')
     def validate_patch(self) -> 'ShotGridProductionChanges':
         fields = self.model_fields_set
+        if 'assignee_user_ids' in fields:
+            validate_assignees(self.assignee_user_ids or [])
+            if 'assignee_user_id' in fields:
+                raise ValueError('请只提交一种制作人字段')
         if not fields:
             raise ValueError('请选择至少一个修改字段')
         required = {'assignee_user_id', 'priority', 'duration_ms', 'expected_start_time', 'expected_end_time'}

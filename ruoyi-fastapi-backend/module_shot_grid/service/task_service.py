@@ -13,7 +13,7 @@ from module_shot_grid.dao.project_dao import ShotGridProjectDao
 from module_shot_grid.dao.task_dao import ShotGridTaskDao
 from module_shot_grid.entity.do.project_do import ShotGridProject
 from module_shot_grid.entity.do.storage_do import ShotGridProjectStorage, ShotGridStorageOperation
-from module_shot_grid.entity.do.task_do import ShotGridTask
+from module_shot_grid.entity.do.task_do import ShotGridTask, task_assignee_ids
 from module_shot_grid.entity.vo.access_vo import ShotGridProjectAccessModel
 from module_shot_grid.entity.vo.task_vo import (
     ShotGridAssetItemTaskBatchAssignModel,
@@ -272,6 +272,7 @@ class ShotGridTaskService:
                 task = await ShotGridTaskDao.get_task_for_shot_update(db, project_id, item.shot_id)
                 assign_command = ShotGridTaskAssignModel(
                     assigneeUserId=command.assignee_user_id,
+                    assigneeUserIds=command.assignee_user_ids,
                     taskLockVersion=item.task_lock_version,
                 )
                 assign_command = cls._freeze_shot_assignment_command(
@@ -308,6 +309,7 @@ class ShotGridTaskService:
                 payload={
                     'projectId': project_id,
                     'assigneeUserId': command.assignee_user_id,
+                    'assigneeUserIds': command.assignee_user_ids or [command.assignee_user_id],
                     'items': [item.model_dump(by_alias=True) for item in command.items],
                 },
                 result={
@@ -755,11 +757,10 @@ class ShotGridTaskService:
                     '任务存在尚未完成处理的版本提交，不能改派',
                 )
 
-        member = await ShotGridTaskDao.get_assignable_member(db, project_id, command.assignee_user_id)
-        if member is None:
-            raise shot_grid_error(422, 'SG_TASK_ASSIGNEE_INVALID', '制作人不是有效的活动项目成员')
-        if not member['producer_code']:
-            raise shot_grid_error(422, 'SG_PRODUCER_CODE_REQUIRED', '制作人尚未设置用户昵称')
+        additional_ids = (command.assignee_user_ids or [])[1:]
+        if additional_ids and task_kind != 'shot_video':
+            raise shot_grid_error(422, 'SG_TASK_ASSIGNEE_INVALID', '资产分项仅支持一位制作人')
+        await cls._require_assignable_members(db, project_id, [command.assignee_user_id, *additional_ids])
 
         now = cls._now()
         if current_task is None:
@@ -771,6 +772,7 @@ class ShotGridTaskService:
                     asset_item_id=asset_item_id,
                     task_name=task_name,
                     task_kind=task_kind,
+                    additional_assignee_ids=additional_ids,
                     assignee_user_id=command.assignee_user_id,
                     task_status='not_started',
                     priority=command.priority or 'normal',
@@ -786,6 +788,7 @@ class ShotGridTaskService:
             )
             return current_task, old_assignee
 
+        current_task.additional_assignee_ids = additional_ids
         current_task.assignee_user_id = command.assignee_user_id
         if 'task_description' in command.model_fields_set:
             current_task.requirements = command.task_description
@@ -800,6 +803,15 @@ class ShotGridTaskService:
         return current_task, old_assignee
 
     @staticmethod
+    async def _require_assignable_members(db: AsyncSession, project_id: int, user_ids: list[int]) -> None:
+        for user_id in user_ids:
+            member = await ShotGridTaskDao.get_assignable_member(db, project_id, user_id)
+            if member is None:
+                raise shot_grid_error(422, 'SG_TASK_ASSIGNEE_INVALID', '制作人不是有效的活动项目成员')
+            if not member['producer_code']:
+                raise shot_grid_error(422, 'SG_PRODUCER_CODE_REQUIRED', '制作人尚未设置用户昵称')
+
+    @staticmethod
     def _freeze_shot_assignment_command(
         command: ShotGridTaskAssignModel,
         *,
@@ -810,6 +822,7 @@ class ShotGridTaskService:
         if is_reassign:
             return ShotGridTaskAssignModel(
                 assigneeUserId=command.assignee_user_id,
+                assigneeUserIds=command.assignee_user_ids,
                 taskLockVersion=command.task_lock_version,
             )
         return command.model_copy(update={'task_description': shot_description})
@@ -1015,6 +1028,8 @@ class ShotGridTaskService:
             ),
             assignee=ShotGridTaskAssigneeModel(
                 userId=row['assignee_user_id'],
+                additionalUserIds=row.get('additional_assignee_ids') or [],
+                additionalNames=row.get('additional_assignee_names') or [],
                 userName=row['assignee_user_name'],
                 nickName=row['assignee_nick_name'],
                 producerCode=row['assignee_producer_code'],
@@ -1107,7 +1122,7 @@ class ShotGridTaskService:
         if not target_active:
             return []
         director = access.has_all_scope or access.has_role('director')
-        owner = row['assignee_user_id'] == access.user_id
+        owner = access.user_id in task_assignee_ids(row)
         owner_creator = access.has_role('creator') and owner
         target_ready = row['task_kind'] != 'asset_image' or is_asset_production_item_ready(row.get('production_item'))
         actions: list[str] = []
@@ -1195,6 +1210,7 @@ class ShotGridTaskService:
                 'targetId': target_id,
                 'taskLockVersion': command.task_lock_version,
                 'oldAssigneeUserId': old_assignee,
+                'assigneeUserIds': task_assignee_ids(task),
                 'assigneeUserId': command.assignee_user_id,
             },
             result={

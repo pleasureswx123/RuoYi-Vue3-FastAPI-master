@@ -88,6 +88,7 @@ class ShotGridRevisionTransferService:
             'handoffNote': command.handoff_note,
         }
         task.revision_transfers = [*history, event]
+        task.additional_assignee_ids = []
         task.assignee_user_id = command.assignee_user_id
         task.lock_version += 1
         task.update_by = actor_name

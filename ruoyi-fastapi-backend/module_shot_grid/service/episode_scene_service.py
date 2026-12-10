@@ -381,6 +381,62 @@ class ShotGridEpisodeSceneService:
             raise
         return result
 
+    @classmethod
+    async def delete_empty(
+        cls,
+        db: AsyncSession,
+        project_id: int,
+        target_id: int,
+        command: ShotGridArchiveModel,
+        current_user: CurrentUserModel,
+        access: ShotGridProjectAccessModel,
+        *,
+        episode: bool,
+    ) -> None:
+        """按项目串行检查全部未删除的子项，释放编号并保留审计和历史关联。"""
+        _, actor_name, dept_name = cls._assert_write_access(current_user, access, project_id)
+        try:
+            await cls._lock_writable_project(db, project_id)
+            if episode:
+                target = await cls._lock_active_episode(db, project_id, target_id)
+            else:
+                target = await ShotGridEpisodeSceneDao.get_scene_for_update(db, project_id, target_id)
+                if target is None:
+                    raise shot_grid_error(404, 'SG_SCENE_NOT_FOUND', '场次不存在或已删除')
+                await cls._lock_active_episode(db, project_id, target.episode_id)
+            cls._require_lock_version(target.lock_version, command.lock_version)
+            if await ShotGridEpisodeSceneDao.has_children(db, project_id, target_id, episode=episode):
+                if episode:
+                    raise shot_grid_error(409, 'SG_EPISODE_NOT_EMPTY', '集内还有场次，请先处理集内场次')
+                raise shot_grid_error(409, 'SG_SCENE_NOT_EMPTY', '场次内还有镜头，请先处理场内镜头')
+            if episode:
+                operations = await ShotGridEpisodeSceneDao.lock_episode_directory_operations(db, project_id, target_id)
+                for operation in operations:
+                    if operation.operation_status == 'processing':
+                        raise shot_grid_error(409, 'SG_DIRECTORY_BUSY', '集目录正在创建，请稍后重试')
+                    if operation.operation_status in {'pending', 'retry_wait', 'failed'}:
+                        await db.delete(operation)
+            target.del_flag = '2'
+            target.lifecycle_status = 'archived'
+            target.lock_version += 1
+            target.update_by, target.update_time = actor_name, cls._now()
+            resource = 'episodes' if episode else 'scenes'
+            await cls._audit(
+                db,
+                actor_name=actor_name,
+                dept_name=dept_name,
+                business_type=BusinessType.DELETE.value,
+                action='delete_episode' if episode else 'delete_scene',
+                request_method='DELETE',
+                oper_url=f'/shot-grid/projects/{project_id}/{resource}/{target_id}',
+                oper_param={'lockVersion': command.lock_version},
+                result={'projectId': project_id, 'targetId': target_id, 'lockVersion': target.lock_version},
+            )
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+
     @staticmethod
     async def _lock_writable_project(
         db: AsyncSession,

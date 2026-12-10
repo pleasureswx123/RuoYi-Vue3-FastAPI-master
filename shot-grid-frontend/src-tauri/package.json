@@ -2,7 +2,7 @@
   "name": "shot-grid-desktop-cli",
   "private": true,
   "scripts": {
-    "bundle": "tauri build -- --locked",
+    "bundle": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ../../deploy/publish-desktop.ps1",
     "build:desktop-ui": "npm --prefix .. run build:desktop-ui"
   },
   "devDependencies": {

@@ -11,7 +11,7 @@ from module_shot_grid.dao.daily_record_dao import DailyRecordDao
 from module_shot_grid.dao.project_audit_dao import ShotGridProjectAuditDao
 from module_shot_grid.dao.project_dao import ShotGridProjectDao
 from module_shot_grid.entity.do.daily_record_do import ShotGridDailyRecord as Record
-from module_shot_grid.entity.do.task_do import ShotGridTask
+from module_shot_grid.entity.do.task_do import ShotGridTask, task_assignee_ids
 from module_shot_grid.entity.vo.access_vo import ShotGridProjectAccessModel
 from module_shot_grid.entity.vo.daily_record_vo import DailyQuery, DailySave
 from module_shot_grid.exceptions import shot_grid_error
@@ -116,7 +116,7 @@ class DailyRecordService:
                 )
                 .with_for_update()
             )
-            if task is None or task.assignee_user_id != access.user_id or not access.has_role('creator'):
+            if task is None or access.user_id not in task_assignee_ids(task) or not access.has_role('creator'):
                 raise shot_grid_error(403, 'SG_DAILY_NOT_ASSIGNEE', '只能填写本人受派任务')
             result = []
             for line in command.lines:

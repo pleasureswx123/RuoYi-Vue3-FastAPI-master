@@ -14,6 +14,7 @@ from module_shot_grid.dao.target_purge_dao import ShotGridTargetPurgeDao
 from module_shot_grid.entity.do.asset_do import ShotGridAsset
 from module_shot_grid.entity.do.project_do import ShotGridEpisode, ShotGridProject, ShotGridScene, ShotGridShot
 from module_shot_grid.entity.do.storage_do import ShotGridProjectStorage, ShotGridStorageOperation
+from module_shot_grid.entity.do.task_do import task_assignee_ids
 from module_shot_grid.entity.vo.access_vo import ShotGridProjectAccessModel
 from module_shot_grid.entity.vo.shot_crud_vo import (
     ShotGridShotArchiveModel,
@@ -1462,6 +1463,8 @@ class ShotGridShotCrudService:
         nick_name = row.get('assignee_nick_name')
         return ShotGridShotAssigneeModel(
             userId=row['assignee_user_id'],
+            additionalUserIds=row.get('additional_assignee_ids') or [],
+            additionalNames=row.get('additional_assignee_names') or [],
             nickName=nick_name,
             producerCode=row.get('assignee_producer_code'),
         )
@@ -1492,7 +1495,7 @@ class ShotGridShotCrudService:
             and row.get('task_status') in {'in_progress', 'revision', 'pending_review'}
             and access.has_role('creator')
             and current_user.user is not None
-            and row.get('assignee_user_id') == current_user.user.user_id
+            and current_user.user.user_id in task_assignee_ids(row)
             and cls._has_permission(current_user, 'shotgrid:version:add')
         ):
             candidates.append(('task.work', 'shotgrid:task:query'))

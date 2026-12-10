@@ -1,4 +1,6 @@
 <script setup>
+import EpisodeActionDialog from '@/views/shot/components/EpisodeActionDialog.vue'
+import { myProjectRoles } from '@/views/project/projectPresentation'
 import FeedbackNotification from '@/components/FeedbackNotification.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -103,6 +105,59 @@ const filterRules = {
   }, trigger: 'change' }]
 }
 const hasPermission = permission => sessionStore.permissions.includes('*:*:*') || sessionStore.permissions.includes(permission)
+const episodeAction = ref(null)
+const canManageEpisodes = computed(() => activeProject.value && !['archived', 'completed'].includes(activeProject.value.projectStatus)
+  && (myProjectRoles(activeProject.value).includes('director') || hasPermission('shotgrid:project:all')))
+const navigationMenu = ref(null)
+function openEpisodeAction(action, episode, scene = null) {
+  if (canManageEpisodes.value && hasPermission(`shotgrid:${scene ? 'scene' : 'episode'}:${action === 'edit' ? 'edit' : 'archive'}`)) {
+    episodeAction.value = { action, episode, scene, projectId: sessionStore.activeProjectId }
+  }
+}
+async function showChildren() {
+  const { episode, scene } = episodeAction.value
+  episodeAction.value = null
+  if (scene) {
+    const projectId = sessionStore.activeProjectId
+    sessionStore.shotBrowseState = null
+    Object.assign(sessionStore.workspaceFilters, { assigneeUserId: '', productionFrom: '', productionTo: '' })
+    await selectShotScope(episode.episodeId, scene.sceneId)
+    if (sessionStore.activeProjectId === projectId) sessionStore.episodeChange = { projectId, action: 'viewShots', episode, scene }
+  } else {
+    const index = `episode:${episode.episodeId}`
+    delete sceneGroups[episode.episodeId]
+    navigationMenu.value?.open(index)
+    await loadSceneGroup(index)
+  }
+}
+function episodeSaved(change) {
+  episodeAction.value = null
+  if (String(change.projectId) !== sessionStore.activeProjectId) return
+  sessionStore.episodeChange = change
+}
+watch(() => sessionStore.activeProjectId, () => { episodeAction.value = null })
+watch(() => sessionStore.episodeChange, change => {
+  if (!change || change.action === 'viewShots' || String(change.projectId) !== sessionStore.activeProjectId) return
+  const id = change.episode.episodeId
+  if (change.scene) {
+    const group = sceneGroups[id]
+    if (change.action === 'deleteScene') {
+      if (group) group.rows = group.rows.filter(row => row.sceneId !== change.scene.sceneId)
+      if (String(change.scene.sceneId) === sessionStore.workspaceFilters.sceneId) sessionStore.workspaceFilters.sceneId = ''
+    } else if (group) {
+      delete sceneGroups[id]
+      void loadSceneGroup(`episode:${id}`)
+    }
+  } else if (change.action === 'delete') {
+    episodes.value = episodes.value.filter(row => row.episodeId !== id)
+    delete sceneGroups[id]
+    if (String(id) === sessionStore.workspaceFilters.episodeId) {
+      Object.assign(sessionStore.workspaceFilters, { episodeId: '', sceneId: '' })
+    }
+  } else {
+    episodes.value = [...episodes.value.filter(row => row.episodeId !== id), change.episode].sort((a, b) => a.episodeNo - b.episodeNo)
+  }
+})
 const showProductionFilters = computed(() => !sessionStore.isCreatorWorkspace && sessionStore.activeProjectId && ['shots', 'assets', 'workbench'].includes(route.name))
 const workspaceKey = computed(() => `${sessionStore.activeProjectId}:${route.name === 'workbench' && !sessionStore.isCreatorWorkspace ? JSON.stringify(sessionStore.workspaceFilters) : ''}`)
 let catalogController
@@ -160,7 +215,7 @@ async function loadSceneGroup(index) {
   if (!request || !id) return
   sceneGroups[episodeId] = { loading: true, loaded: false, error: '', rows: [] }
   try {
-    const rows = await allPages((params, options) => getScenePage(id, episodeId, { ...params, lifecycleStatus: 'active', orderByColumn: 'sceneNo', isAsc: 'ascending' }, options), request.signal)
+    const rows = await allPages((params, options) => getScenePage(id, episodeId, { ...params, lifecycleStatus: canManageEpisodes.value && hasPermission('shotgrid:scene:archive') ? undefined : 'active', orderByColumn: 'sceneNo', isAsc: 'ascending' }, options), request.signal)
     if (request.signal.aborted) return
     sceneGroups[episodeId] = { loading: false, loaded: true, error: '', rows }
   } catch (error) {
@@ -325,7 +380,7 @@ onBeforeUnmount(() => {
         <el-alert v-if="catalogError && !collapsed" :title="catalogError" type="error" :closable="false"><el-button link @click="loadWorkspaceCatalog">重新加载</el-button></el-alert>
         <el-menu
           v-if="navigationItems.length"
-          class="app-navigation__menu"
+          ref="navigationMenu" class="app-navigation__menu"
           @open="loadSceneGroup"
           :collapse="collapsed"
           :collapse-transition="false"
@@ -336,12 +391,26 @@ onBeforeUnmount(() => {
               <template #title><el-icon><Film /></el-icon><span>镜头管理</span></template>
               <el-menu-item index="shots:all" @click="selectShotScope()">全部镜头</el-menu-item>
               <el-sub-menu v-for="episode in episodes" :key="episode.episodeId" :index="`episode:${episode.episodeId}`">
-                <template #title>{{ episode.episodeName || `第 ${episode.episodeNo} 集` }}</template>
+                <template #title>
+                  <span class="episode-nav-name" :title="episode.episodeName">{{ episode.episodeName || `第 ${episode.episodeNo} 集` }}</span>
+                  <span v-if="canManageEpisodes && (hasPermission('shotgrid:episode:edit') || hasPermission('shotgrid:episode:archive'))" class="episode-nav-actions" @click.stop @keydown.stop>
+                    <el-dropdown trigger="click" @command="action => openEpisodeAction(action, episode)">
+                      <el-button text size="small" :aria-label="`管理集 ${episode.episodeName || episode.episodeCode}`">⋯</el-button>
+                      <template #dropdown><el-dropdown-menu>
+                        <el-dropdown-item v-if="hasPermission('shotgrid:episode:edit')" command="edit">重命名</el-dropdown-item>
+                        <el-dropdown-item v-if="hasPermission('shotgrid:episode:archive')" command="delete">删除集</el-dropdown-item>
+                      </el-dropdown-menu></template>
+                    </el-dropdown>
+                  </span>
+                </template>
                 <el-menu-item :index="`shots:${episode.episodeId}`" @click="selectShotScope(episode.episodeId)">本集全部场次</el-menu-item>
                 <el-menu-item v-if="sceneGroups[episode.episodeId]?.loading" disabled :index="`scene-loading:${episode.episodeId}`">场次加载中…</el-menu-item>
                 <el-menu-item v-else-if="sceneGroups[episode.episodeId]?.error" :index="`retry:${episode.episodeId}`" @click="loadSceneGroup(`episode:${episode.episodeId}`)">加载失败，点击重试</el-menu-item>
                 <el-menu-item v-else-if="sceneGroups[episode.episodeId]?.loaded && !sceneGroups[episode.episodeId].rows.length" disabled :index="`empty:${episode.episodeId}`">暂无场次</el-menu-item>
-                <el-menu-item v-for="scene in sceneGroups[episode.episodeId]?.rows || []" :key="scene.sceneId" :index="`shots:${episode.episodeId}:${scene.sceneId}`" @click="selectShotScope(episode.episodeId, scene.sceneId)">场 {{ scene.sceneNo }} · {{ scene.sceneName || '未命名' }}</el-menu-item>
+                <el-menu-item v-for="scene in sceneGroups[episode.episodeId]?.rows || []" :key="scene.sceneId" :index="`shots:${episode.episodeId}:${scene.sceneId}`" @click="selectShotScope(episode.episodeId, scene.sceneId)">
+                  <span class="episode-nav-name">场 {{ scene.sceneNo }} · {{ scene.sceneName || '未命名' }}{{ scene.lifecycleStatus === 'archived' ? '（已归档）' : '' }}</span>
+                  <el-button v-if="canManageEpisodes && hasPermission('shotgrid:scene:archive')" class="episode-nav-actions" text size="small" :aria-label="`删除场次 ${scene.sceneName || scene.sceneCode}`" @click.stop="openEpisodeAction('deleteScene', episode, scene)" @keydown.stop>删除</el-button>
+                </el-menu-item>
               </el-sub-menu>
               <el-menu-item v-if="!catalogLoading && !episodes.length" disabled index="episodes-empty">暂无可选集与场次</el-menu-item>
             </el-sub-menu>
@@ -436,6 +505,7 @@ onBeforeUnmount(() => {
 
       <el-main class="app-content">
         <FeedbackNotification />
+        <EpisodeActionDialog v-if="episodeAction" :target="episodeAction" :can-view-children="hasPermission(episodeAction.scene ? 'shotgrid:shot:list' : 'shotgrid:scene:list')" @children="showChildren" @close="episodeAction = null" @saved="episodeSaved" @stale="loadWorkspaceCatalog" />
         <router-view :key="workspaceKey" />
       </el-main>
     </el-container>
@@ -445,7 +515,7 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .app-shell {
-  --app-sidebar-width: 180px;
+  --app-sidebar-width: 240px;
   --app-header-height: 76px;
   min-height: 100vh;
   transition: 180ms ease;
@@ -560,7 +630,7 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  padding: 20px 12px;
+  padding: 14px 10px;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -570,14 +640,22 @@ onBeforeUnmount(() => {
 }
 
 .app-navigation__label {
-  margin: 0 10px 10px;
+  margin: 0 10px 6px;
   color: var(--sg-text-muted);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.16em;
 }
 
+.episode-nav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.episode-nav-actions { display: inline-flex; margin-inline: auto 5px; }
+.episode-nav-actions .el-button { padding-inline: 5px; }
+
 .app-navigation__menu {
+  --el-menu-base-level-padding: 10px;
+  --el-menu-level-padding: 14px;
+  --el-menu-item-height: 40px;
+  --el-menu-sub-item-height: 36px;
   --el-menu-bg-color: transparent;
   --el-menu-text-color: var(--sg-text-secondary);
   --el-menu-hover-bg-color: var(--sg-fill-soft);
@@ -590,13 +668,19 @@ onBeforeUnmount(() => {
 }
 
 .app-navigation__menu:deep(.el-menu-item) {
-  height: 44px;
-  margin: 4px 0;
+  height: var(--el-menu-item-height);
+  margin: 2px 0;
   padding: 0 12px;
   font-size: 13px;
   border: 1px solid transparent;
   border-radius: 10px;
   transition: 150ms ease;
+}
+
+.app-navigation__menu:deep(.el-menu--inline .el-menu-item),
+.app-navigation__menu:deep(.el-menu--inline .el-sub-menu__title) {
+  height: var(--el-menu-sub-item-height);
+  line-height: var(--el-menu-sub-item-height);
 }
 
 .app-shell.is-collapsed .app-navigation__menu:deep(.el-menu-item) {
@@ -739,11 +823,6 @@ onBeforeUnmount(() => {
   --el-button-outline-color: #ffce8d;
 }
 
-.app-header__navigation-toggle:focus-visible,
-.app-account > .el-button:focus-visible {
-  outline: 2px solid #ffce8d;
-  outline-offset: 3px;
-}
 
 .app-account :deep(.theme-mode-switch) {
   --sg-theme-switch-track: #29323d;

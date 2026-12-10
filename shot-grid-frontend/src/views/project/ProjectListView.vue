@@ -319,8 +319,7 @@ onBeforeUnmount(() => {
 
 .project-card :deep(.el-card__body) { padding: 20px; }
 
-.project-card:hover,
-.project-card:focus-visible {
+.project-card:hover {
   border-color: rgba(255, 182, 87, 0.32);
   outline: none;
   transform: translateY(-3px);

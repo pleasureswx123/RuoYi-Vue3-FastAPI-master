@@ -234,3 +234,53 @@ async def archive_shot_grid_scene(
         access,
     )
     return ResponseUtil.success(data=result)
+
+
+@episode_scene_controller.delete(
+    '/projects/{projectId}/episodes/{episodeId}',
+    summary='删除空集并释放编号',
+    dependencies=[UserInterfaceAuthDependency('shotgrid:episode:archive')],
+)
+async def delete_shot_grid_episode(
+    project_id: Annotated[int, Path(alias='projectId', gt=0, le=SQL_BIGINT_MAX)],
+    target_id: Annotated[int, Path(alias='episodeId', gt=0, le=SQL_BIGINT_MAX)],
+    command: ShotGridArchiveModel,
+    query_db: Annotated[AsyncSession, DBSessionDependency()],
+    current_user: Annotated[CurrentUserModel, CurrentUserDependency()],
+    access: Annotated[ShotGridProjectAccessModel, ProjectRoleDependency('director')],
+) -> Response:
+    await ShotGridEpisodeSceneService.delete_empty(
+        query_db,
+        project_id,
+        target_id,
+        command,
+        current_user,
+        access,
+        episode=True,
+    )
+    return ResponseUtil.success(msg='集已删除')
+
+
+@episode_scene_controller.delete(
+    '/projects/{projectId}/scenes/{sceneId}',
+    summary='删除空场次并释放编号',
+    dependencies=[UserInterfaceAuthDependency('shotgrid:scene:archive')],
+)
+async def delete_shot_grid_scene(
+    project_id: Annotated[int, Path(alias='projectId', gt=0, le=SQL_BIGINT_MAX)],
+    target_id: Annotated[int, Path(alias='sceneId', gt=0, le=SQL_BIGINT_MAX)],
+    command: ShotGridArchiveModel,
+    query_db: Annotated[AsyncSession, DBSessionDependency()],
+    current_user: Annotated[CurrentUserModel, CurrentUserDependency()],
+    access: Annotated[ShotGridProjectAccessModel, ProjectRoleDependency('director')],
+) -> Response:
+    await ShotGridEpisodeSceneService.delete_empty(
+        query_db,
+        project_id,
+        target_id,
+        command,
+        current_user,
+        access,
+        episode=False,
+    )
+    return ResponseUtil.success(msg='场次已删除')

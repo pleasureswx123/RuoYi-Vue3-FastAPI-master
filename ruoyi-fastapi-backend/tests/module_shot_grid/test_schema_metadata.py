@@ -6,7 +6,7 @@ from module_admin.entity.do.file_do import SysFileInfo  # noqa: F401
 from module_admin.entity.do.user_do import SysUser  # noqa: F401
 from module_shot_grid.schema import SHOT_GRID_TABLE_NAMES
 
-EXPECTED_TABLE_COUNT = 39
+EXPECTED_TABLE_COUNT = 40
 
 
 def _primary_key_columns(table_name: str) -> tuple[str, ...]:
@@ -48,18 +48,20 @@ def test_shot_grid_foreign_keys_preserve_data_except_explicit_owned_relations() 
         ('sg_asset_relation', ('asset_id', 'project_id')),
         ('sg_asset_relation', ('related_asset_id', 'project_id')),
         ('sg_daily_record', ('task_id', 'project_id')),
+        ('sg_feedback_message', ('version_id',)),
     }
     actual_cascades = {
         (c.table.name, tuple(col.name for col in c.columns)) for c in foreign_keys if c.ondelete == 'CASCADE'
     }
     assert actual_cascades == cascades
-    daily_user = [
+    platform_users = [
         c
         for c in foreign_keys
-        if c.table.name == 'sg_daily_record' and tuple(col.name for col in c.columns) == ('user_id',)
+        if (c.table.name, tuple(col.name for col in c.columns))
+        in {('sg_daily_record', ('user_id',)), ('sg_feedback_message', ('recipient_id',))}
     ]
-    assert len(daily_user) == 1 and daily_user[0].ondelete is None  # PostgreSQL 默认 NO ACTION 保留平台用户引用。
-    domain_foreign_keys = [c for c in foreign_keys if c.ondelete != 'CASCADE' and c not in daily_user]
+    assert len(platform_users) == 2 and all(c.ondelete is None for c in platform_users)
+    domain_foreign_keys = [c for c in foreign_keys if c.ondelete != 'CASCADE' and c not in platform_users]
 
     assert domain_foreign_keys
     assert all(constraint.ondelete == 'RESTRICT' for constraint in domain_foreign_keys)

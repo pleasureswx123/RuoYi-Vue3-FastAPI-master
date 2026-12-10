@@ -41,6 +41,7 @@ export const useSessionStore = defineStore('session', {
     activeProjectId: '',
     // 仅保留当前会话的列表位置和查询，不缓存镜头内容或批量选择。
     shotBrowseState: null,
+    episodeChange: null,
     workspaceFilters: { episodeId: '', sceneId: '', assetType: '', assigneeUserId: '', productionFrom: '', productionTo: '' },
     token: getToken() || '',
     user: null,
@@ -67,6 +68,7 @@ export const useSessionStore = defineStore('session', {
       const id = Number(projectId)
       const next = Number.isSafeInteger(id) && id > 0 ? String(id) : ''
       if (next !== this.activeProjectId) {
+        this.episodeChange = null
         this.shotBrowseState = null
         this.activeProjectId = next
         this.workspaceFilters = { episodeId: '', sceneId: '', assetType: '', assigneeUserId: '', productionFrom: '', productionTo: '' }

@@ -383,7 +383,7 @@ onBeforeUnmount(() => {
   if (tableHeightFrame !== null) cancelAnimationFrame(tableHeightFrame)
 })
 const projectContext = reactive({ projectId: '', scope: '' })
-const batchAssignForm = reactive({ assigneeUserId: '', rows: [] })
+const batchAssignForm = reactive({ assigneeUserIds: [], rows: [] })
 const batchAssignTable = ref(null)
 const batchAssignChecked = ref([])
 const batchAssignAttempted = ref(false)
@@ -393,10 +393,10 @@ let batchAssignGeneration = 0
 const batchAssignCounts = computed(() => {
   const counts = new Map()
   for (const row of batchAssignForm.rows) {
-    const key = row.assigneeUserId
+    const key = row.assigneeUserIds.join(',')
     counts.set(key, (counts.get(key) || 0) + 1)
   }
-  return [...counts].map(([id, count]) => ({ id, count, name: id ? shotAssigneeName(creatorMembers.value.find(member => String(member.userId) === id)) : '未指定' }))
+  return [...counts].map(([id, count]) => ({ id, count, name: id ? id.split(',').map(userId => shotAssigneeName(creatorMembers.value.find(member => String(member.userId) === userId))).join('、') : '未指定' }))
 })
 const query = reactive({
   hasFinal: '', keyword: '', episodeId: '', sceneId: '', shotNoStart: '', shotNoEnd: '', shotStatus: '', shotStatuses: [], assigneeUserId: '',
@@ -593,18 +593,18 @@ const shotFilterRules = {
   assigneeUserId: [optionalPositiveIdRule('请选择有效制作人')]
 }
 const batchAssigneeRules = [{ validator: (_rule, value, callback) => {
-  callback(creatorMembers.value.some(member => String(member.userId) === value) ? undefined : new Error('请选择项目制作人'))
+  callback(value?.length && value.every(id => creatorMembers.value.some(member => String(member.userId) === id)) ? undefined : new Error('请选择项目制作人'))
 }, trigger: 'change' }]
 const batchAssignRules = {
-  assigneeUserId: [{ validator: (_rule, value, callback) => {
-    callback(!value || creatorMembers.value.some(member => String(member.userId) === value) ? undefined : new Error('请选择有效制作人'))
+  assigneeUserIds: [{ validator: (_rule, value, callback) => {
+    callback(value.every(id => creatorMembers.value.some(member => String(member.userId) === id)) ? undefined : new Error('请选择有效制作人'))
   }, trigger: 'change' }]
 }
 async function applyBatchAssignee() {
   if (assigning.value || batchAssignAttempted.value) return
-  if (!await batchAssignFormRef.value.validateField('assigneeUserId').catch(() => false)) return
-  if (!batchAssignForm.assigneeUserId) return ElMessage.warning('请先选择制作人')
-  for (const row of batchAssignChecked.value) row.assigneeUserId = batchAssignForm.assigneeUserId
+  if (!await batchAssignFormRef.value.validateField('assigneeUserIds').catch(() => false)) return
+  if (!batchAssignForm.assigneeUserIds.length) return ElMessage.warning('请先选择制作人')
+  for (const row of batchAssignChecked.value) row.assigneeUserIds = [...batchAssignForm.assigneeUserIds]
   batchAssignFormRef.value.clearValidate()
 }
 
@@ -855,7 +855,7 @@ function selectAllShots() {
 function openBatchProducer() {
   if (batchDisabledReason('assign')) return
   if (selectedShots.value.every(canAssignShot)) openBatchAssignDialog()
-  else openProductionAdjustment(selectedShots.value, ['assigneeUserId'])
+  else openProductionAdjustment(selectedShots.value, ['assigneeUserIds'])
 }
 function openDirectFeedback(targets = selectedShots.value) {
   if (startDisabled.value || directFeedbackOpen.value || !targets.length) return
@@ -1414,10 +1414,12 @@ async function handleHierarchySaved(result) {
   if (!entity) return
   showHierarchyCreate.value = false
   if (result.type === 'episode') {
+    sessionStore.episodeChange = { projectId: currentProjectId.value, action: 'create', episode: entity }
     query.episodeId = String(entity.episodeId)
     query.sceneId = ''
     ElMessage.success(`${entity.episodeCode} 已创建，请继续新建场次`)
   } else {
+    sessionStore.episodeChange = { projectId: currentProjectId.value, action: 'createScene', episode: { episodeId: entity.episodeId }, scene: entity }
     query.episodeId = String(result.episodeId || entity.episodeId)
     query.sceneId = String(entity.sceneId)
     ElMessage.success(`场次 ${entity.sceneCode} 已创建，可直接新建镜头`)
@@ -1494,8 +1496,9 @@ async function confirmBatchAssign() {
   if (batchAssignForm.rows.some(row => !canAssignShot(row.shot))) return ElMessage.warning('镜头状态或权限已变化，请关闭后刷新重试')
   const groups = new Map()
   for (const row of batchAssignForm.rows) {
-    if (!groups.has(row.assigneeUserId)) groups.set(row.assigneeUserId, [])
-    groups.get(row.assigneeUserId).push(row)
+    const key = [...row.assigneeUserIds].sort().join(',')
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(row)
   }
   assigning.value = true
   batchAssignAttempted.value = true
@@ -1503,7 +1506,7 @@ async function confirmBatchAssign() {
     for (const [userId, rows] of groups) {
       if (!current()) return
       try {
-        await batchAssignShotTasks(targetProjectId, Number(userId), rows.map(row => ({ shotId: row.shot.shotId, taskLockVersion: row.shot.taskLockVersion })))
+        await batchAssignShotTasks(targetProjectId, userId.split(',').map(Number), rows.map(row => ({ shotId: row.shot.shotId, taskLockVersion: row.shot.taskLockVersion })))
         if (!current()) return
         rows.forEach(row => { row.result = '已分配' })
       } catch (error) {
@@ -1530,7 +1533,7 @@ async function openBatchAssignDialog() {
   resetBatchAssignForm()
   batchAssignProject = currentProjectId.value
   batchAssignGeneration = projectGeneration
-  batchAssignForm.rows = selectedShots.value.map(shot => ({ shot: { ...shot }, assigneeUserId: '', result: '未提交' }))
+  batchAssignForm.rows = selectedShots.value.map(shot => ({ shot: { ...shot }, assigneeUserIds: [], result: '未提交' }))
   showBatchAssign.value = true
   await nextTick()
   batchAssignTable.value?.toggleAllSelection()
@@ -1547,7 +1550,7 @@ async function closeBatchAssignDialog(force = false) {
 
 function resetBatchAssignForm() {
   batchAssignFormRef.value?.clearValidate()
-  batchAssignForm.assigneeUserId = ''
+  batchAssignForm.assigneeUserIds = []
   batchAssignForm.rows = []
   batchAssignChecked.value = []
   batchAssignAttempted.value = false
@@ -1699,6 +1702,33 @@ async function handleSaved(_result, operationContext) {
   ElMessage.success('镜头已创建')
   await Promise.all([loadShots(), loadEpisodesAfterWrite()])
 }
+
+watch(() => sessionStore.episodeChange, change => {
+  if (!change || Number(change.projectId) !== currentProjectId.value || change.action === 'create') return
+  const id = change.episode.episodeId
+  if (change.action === 'viewShots') {
+    Object.assign(query, { hasFinal: '', keyword: '', shotNoStart: '', shotNoEnd: '', shotStatus: '', shotStatuses: [],
+      episodeId: String(id), sceneId: String(change.scene.sceneId), assigneeUserId: '', pageNum: 1 })
+    viewMode.value = 'table'
+    void loadScenes(false)
+    void loadShots()
+    return
+  }
+  if (change.scene) {
+    if (change.action === 'deleteScene' && String(query.episodeId) === String(id)) {
+      if (String(query.sceneId) === String(change.scene.sceneId)) { query.sceneId = ''; query.pageNum = 1; void loadShots() }
+      void loadScenes(false)
+    }
+    return
+  }
+  if (change.action === 'delete' && String(query.episodeId) === String(id)) {
+    query.episodeId = ''
+    query.sceneId = ''
+    query.pageNum = 1
+    void loadShots()
+  }
+  void loadEpisodesAfterWrite()
+})
 
 async function loadEpisodesAfterWrite() {
   const projectId = currentProjectId.value
@@ -2027,7 +2057,7 @@ onBeforeUnmount(() => { disposed = true; closeSingleAssign(); destroyRowSortable
         <div class="batch-assign-summary"><strong>共 {{ batchAssignForm.rows.length }} 个镜头待核对</strong><span>先批量指定制作人，再逐项微调，确认后生效。</span></div>
         <div class="batch-assign-toolbar">
           <div class="batch-assign-toolbar__label"><strong>批量设置</strong><span>已勾选 {{ batchAssignChecked.length }} 项</span></div>
-          <el-form-item prop="assigneeUserId"><el-select popper-class="batch-assign-member-options" v-model="batchAssignForm.assigneeUserId" filterable clearable placeholder="选择制作人" aria-label="批量分配制作人"><el-option v-for="member in creatorMembers" :key="member.userId" :label="shotAssigneeOptionLabel(member)" :value="String(member.userId)" /></el-select></el-form-item>
+          <el-form-item prop="assigneeUserIds"><el-select multiple popper-class="batch-assign-member-options" v-model="batchAssignForm.assigneeUserIds" filterable clearable placeholder="选择制作人" aria-label="批量分配制作人"><el-option v-for="member in creatorMembers" :key="member.userId" :label="shotAssigneeOptionLabel(member)" :value="String(member.userId)" /></el-select></el-form-item>
           <el-button type="primary" :disabled="!batchAssignChecked.length" @click="applyBatchAssignee">应用到勾选项</el-button>
         </div>
         <div class="batch-assign-table-heading"><strong>逐项核对</strong><span>可在右侧单独调整制作人</span></div>
@@ -2036,7 +2066,7 @@ onBeforeUnmount(() => { disposed = true; closeSingleAssign(); destroyRowSortable
           <el-table-column label="镜头" width="200"><template #default="{ row }">{{ [row.shot.episodeCode, row.shot.sceneCode, row.shot.shotCode].join(' / ') }}</template></el-table-column>
           <el-table-column label="制作内容" min-width="280" show-overflow-tooltip><template #default="{ row }">{{ row.shot.description || '未填写' }}</template></el-table-column>
           <el-table-column label="拟分配制作人" width="240"><template #default="{ row, $index }">
-            <el-form-item :prop="`rows.${$index}.assigneeUserId`" :rules="batchAssigneeRules"><el-select popper-class="batch-assign-member-options" v-model="row.assigneeUserId" filterable clearable :aria-label="`${row.shot.shotCode} 拟分配制作人`" placeholder="请选择制作人"><el-option v-for="member in creatorMembers" :key="member.userId" :label="shotAssigneeOptionLabel(member)" :value="String(member.userId)" /></el-select></el-form-item>
+            <el-form-item :prop="`rows.${$index}.assigneeUserIds`" :rules="batchAssigneeRules"><el-select popper-class="batch-assign-member-options" v-model="row.assigneeUserIds" multiple filterable clearable :aria-label="`${row.shot.shotCode} 拟分配制作人`" placeholder="请选择制作人"><el-option v-for="member in creatorMembers" :key="member.userId" :label="shotAssigneeOptionLabel(member)" :value="String(member.userId)" /></el-select></el-form-item>
             <small v-if="row.shot.assignee" class="batch-assign-current">当前：{{ shotAssigneeName(row.shot.assignee, members) }}</small>
           </template></el-table-column>
           <el-table-column v-if="batchAssignAttempted" label="执行结果" prop="result" min-width="150" />
@@ -2117,7 +2147,7 @@ onBeforeUnmount(() => { disposed = true; closeSingleAssign(); destroyRowSortable
 .shot-card__media{position:relative}
 .shot-directory-status{height:16px;padding:0 5px;font-size:10px;line-height:1}
 .shot-list-toolbar>.shot-list-toolbar__summary{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0;background:transparent;border:0}.shot-list-toolbar__summary>strong{color:var(--sg-text);font-size:23px;line-height:1}.shot-list-toolbar__summary>span{color:var(--sg-text-muted);font-size:11px}.shot-list-toolbar__summary:deep(.el-button){margin-left:0}.batch-assign-summary{display:grid;gap:6px;margin-bottom:20px;padding:14px;color:var(--sg-text-secondary);background:var(--sg-accent-soft);border-radius:10px}.batch-assign-summary strong{color:var(--sg-text)}.batch-assign-summary span{font-size:12px;line-height:1.5}.batch-assign-form:deep(.el-form-item){margin-bottom:0}.batch-assign-form:deep(.el-select){width:100%}.shot-selection{width:15px;height:15px;cursor:pointer}.shot-selection:disabled{cursor:not-allowed;opacity:.35}.shot-row-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.shot-long-text{line-height:1.55;white-space:pre-wrap}.shot-identity strong,.shot-identity small,.shot-parameters span,.shot-parameters small{display:block}.shot-identity small,.shot-parameters small{margin-top:5px;color:var(--sg-text-muted)}.shot-assets{display:flex;gap:5px;align-items:flex-start;flex-direction:column}.shot-assets__empty{color:var(--sg-text-muted)}.shot-status{display:grid;gap:5px;justify-items:start}
-.shot-page{position:relative;padding-inline:16px}.shot-heading__actions{display:flex;gap:10px}.project-context{display:flex;gap:16px;align-items:end;margin-bottom:14px;padding:16px;background:linear-gradient(90deg,rgba(255,182,87,.06),transparent),var(--sg-surface);border:1px solid var(--sg-border);border-radius:var(--sg-radius-md)}.project-context label{display:grid;min-width:280px;gap:6px}.project-context label>span{color:var(--sg-text-muted);font-size:10px}select,input{color:var(--sg-text);background:var(--sg-surface-soft);border:1px solid var(--sg-border);border-radius:9px}select{height:40px;padding:0 10px}.shot-filters{display:grid;grid-template-columns:minmax(240px,1.6fr) repeat(4,minmax(130px,.7fr)) auto auto;gap:9px;margin-bottom:14px;padding:14px;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:var(--sg-radius-md)}.shot-search{display:flex;height:40px;gap:8px;align-items:center;padding:0 11px;background:var(--sg-surface-soft);border:1px solid var(--sg-border);border-radius:9px}.shot-search input{min-width:0;flex:1;background:transparent;border:0;outline:0}.shot-list-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 2px 12px;color:var(--sg-text-muted);font-size:12px}.shot-list-toolbar>div{display:flex;gap:5px;padding:4px;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:9px}.shot-list-toolbar button{display:flex;gap:5px;align-items:center;padding:7px 9px;color:var(--sg-text-muted);cursor:pointer;background:transparent;border:0;border-radius:6px}.shot-list-toolbar button.active{color:var(--sg-accent);background:var(--sg-accent-soft)}.shot-loading,.shot-empty{display:grid;min-height:320px;place-items:center;align-content:center;padding:30px;color:var(--sg-text-muted);background:var(--sg-surface);border:1px dashed var(--sg-border-strong);border-radius:var(--sg-radius-lg)}.shot-empty>.el-icon{color:var(--sg-accent);font-size:34px}.shot-empty h3,.shot-empty p{margin:12px 0 0}.shot-empty p{max-width:600px;font-size:12px;text-align:center}.shot-table-wrap{overflow:hidden;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:var(--sg-radius-md)}.shot-data-table{--el-table-text-color:var(--sg-text-secondary);--el-table-header-text-color:var(--sg-text-muted);--el-table-border-color:var(--sg-border);width:100%}.shot-data-table:deep(.el-table__cell){padding:12px 0;font-size:11px}.shot-data-table:deep(th.el-table__cell){font-weight:650}.shot-description{line-height:1.55}.feedback-cell{line-height:1.55}.shot-thumb{position:relative;overflow:hidden;aspect-ratio:16/9;background:var(--sg-surface-soft);border-radius:10px}.shot-thumb img{width:100%;height:100%;object-fit:cover}.shot-thumb>div{display:grid;width:100%;height:100%;gap:5px;color:var(--sg-text-muted);place-items:center;align-content:center}.shot-thumb--small{width:90px}.shot-thumb--small>.el-icon{position:absolute;top:50%;left:50%;color:var(--sg-text-muted);font-size:20px;transform:translate(-50%,-50%)}.shot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:15px}.shot-card{padding:12px;cursor:pointer;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:var(--sg-radius-md);transition:transform .15s,border-color .15s}.shot-card:hover,.shot-card:focus-visible,.story-frame:hover,.story-frame:focus-visible{border-color:rgba(255,182,87,.35);outline:0;transform:translateY(-2px)}.shot-card__duration{position:absolute;right:8px;bottom:8px;padding:4px 6px;color:white;font-size:10px;background:rgba(0,0,0,.72);border-radius:5px}.shot-card header,.shot-card footer{display:flex;gap:10px;align-items:center;justify-content:space-between}.shot-card header{margin-top:13px}.shot-card h3,.shot-card small,.shot-card p{margin:0}.shot-card h3{margin-top:3px;font-size:18px}.shot-card small,.shot-card footer{color:var(--sg-text-muted);font-size:10px}.shot-card>p{min-height:44px;margin:11px 0;color:var(--sg-text-secondary);font-size:12px;line-height:1.55}.storyboard{display:grid;gap:10px}.story-frame{display:grid;grid-template-columns:45px 230px 1fr;gap:14px;align-items:center;padding:10px;cursor:pointer;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:var(--sg-radius-md);transition:transform .15s,border-color .15s}.story-frame__index{color:var(--sg-accent);font-size:12px;font-weight:800;text-align:center}.story-frame p{margin:7px 0;color:var(--sg-text-secondary);font-size:12px}.story-frame small{color:var(--sg-text-muted)}.is-refreshing{opacity:.55}@media(max-width:1480px){.shot-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.shot-search{grid-column:span 2}.project-context{align-items:stretch;flex-direction:column}}@media(max-width:760px){.shot-filters{grid-template-columns:1fr}.shot-search{grid-column:auto}.story-frame{grid-template-columns:35px 120px 1fr}.project-context label{min-width:0}}
+.shot-page{position:relative;padding-inline:16px}.shot-heading__actions{display:flex;gap:10px}.project-context{display:flex;gap:16px;align-items:end;margin-bottom:14px;padding:16px;background:linear-gradient(90deg,rgba(255,182,87,.06),transparent),var(--sg-surface);border:1px solid var(--sg-border);border-radius:var(--sg-radius-md)}.project-context label{display:grid;min-width:280px;gap:6px}.project-context label>span{color:var(--sg-text-muted);font-size:10px}select,input{color:var(--sg-text);background:var(--sg-surface-soft);border:1px solid var(--sg-border);border-radius:9px}select{height:40px;padding:0 10px}.shot-filters{display:grid;grid-template-columns:minmax(240px,1.6fr) repeat(4,minmax(130px,.7fr)) auto auto;gap:9px;margin-bottom:14px;padding:14px;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:var(--sg-radius-md)}.shot-search{display:flex;height:40px;gap:8px;align-items:center;padding:0 11px;background:var(--sg-surface-soft);border:1px solid var(--sg-border);border-radius:9px}.shot-search input{min-width:0;flex:1;background:transparent;border:0;outline:0}.shot-list-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 2px 12px;color:var(--sg-text-muted);font-size:12px}.shot-list-toolbar>div{display:flex;gap:5px;padding:4px;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:9px}.shot-list-toolbar button{display:flex;gap:5px;align-items:center;padding:7px 9px;color:var(--sg-text-muted);cursor:pointer;background:transparent;border:0;border-radius:6px}.shot-list-toolbar button.active{color:var(--sg-accent);background:var(--sg-accent-soft)}.shot-loading,.shot-empty{display:grid;min-height:320px;place-items:center;align-content:center;padding:30px;color:var(--sg-text-muted);background:var(--sg-surface);border:1px dashed var(--sg-border-strong);border-radius:var(--sg-radius-lg)}.shot-empty>.el-icon{color:var(--sg-accent);font-size:34px}.shot-empty h3,.shot-empty p{margin:12px 0 0}.shot-empty p{max-width:600px;font-size:12px;text-align:center}.shot-table-wrap{overflow:hidden;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:var(--sg-radius-md)}.shot-data-table{--el-table-text-color:var(--sg-text-secondary);--el-table-header-text-color:var(--sg-text-muted);--el-table-border-color:var(--sg-border);width:100%}.shot-data-table:deep(.el-table__cell){padding:12px 0;font-size:11px}.shot-data-table:deep(th.el-table__cell){font-weight:650}.shot-description{line-height:1.55}.feedback-cell{line-height:1.55}.shot-thumb{position:relative;overflow:hidden;aspect-ratio:16/9;background:var(--sg-surface-soft);border-radius:10px}.shot-thumb img{width:100%;height:100%;object-fit:cover}.shot-thumb>div{display:grid;width:100%;height:100%;gap:5px;color:var(--sg-text-muted);place-items:center;align-content:center}.shot-thumb--small{width:90px}.shot-thumb--small>.el-icon{position:absolute;top:50%;left:50%;color:var(--sg-text-muted);font-size:20px;transform:translate(-50%,-50%)}.shot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:15px}.shot-card{padding:12px;cursor:pointer;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:var(--sg-radius-md);transition:transform .15s,border-color .15s}.shot-card:hover,.story-frame:hover{border-color:rgba(255,182,87,.35);outline:0;transform:translateY(-2px)}.shot-card__duration{position:absolute;right:8px;bottom:8px;padding:4px 6px;color:white;font-size:10px;background:rgba(0,0,0,.72);border-radius:5px}.shot-card header,.shot-card footer{display:flex;gap:10px;align-items:center;justify-content:space-between}.shot-card header{margin-top:13px}.shot-card h3,.shot-card small,.shot-card p{margin:0}.shot-card h3{margin-top:3px;font-size:18px}.shot-card small,.shot-card footer{color:var(--sg-text-muted);font-size:10px}.shot-card>p{min-height:44px;margin:11px 0;color:var(--sg-text-secondary);font-size:12px;line-height:1.55}.storyboard{display:grid;gap:10px}.story-frame{display:grid;grid-template-columns:45px 230px 1fr;gap:14px;align-items:center;padding:10px;cursor:pointer;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:var(--sg-radius-md);transition:transform .15s,border-color .15s}.story-frame__index{color:var(--sg-accent);font-size:12px;font-weight:800;text-align:center}.story-frame p{margin:7px 0;color:var(--sg-text-secondary);font-size:12px}.story-frame small{color:var(--sg-text-muted)}.is-refreshing{opacity:.55}@media(max-width:1480px){.shot-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.shot-search{grid-column:span 2}.project-context{align-items:stretch;flex-direction:column}}@media(max-width:760px){.shot-filters{grid-template-columns:1fr}.shot-search{grid-column:auto}.story-frame{grid-template-columns:35px 120px 1fr}.project-context label{min-width:0}}
 .shot-list-toolbar>.shot-list-toolbar__summary{gap:8px;padding:0;background:transparent;border:0;border-radius:0}.shot-list-toolbar>.shot-list-toolbar__summary .el-button{margin-left:0;padding:8px 15px;color:inherit;background:transparent;border-radius:4px}.shot-list-toolbar>.shot-list-toolbar__summary .el-button--primary{color:var(--el-color-primary)}.shot-list-toolbar>.shot-list-toolbar__summary .el-button--danger{color:var(--el-color-danger)}
 .project-context:deep(.el-form-item){min-width:280px;margin:0;align-items:center}.project-context:deep(.el-form-item__label){height:32px;padding:0 8px 0 0;align-items:center;color:var(--sg-text-muted);font-size:12px;line-height:32px}.shot-filters .shot-search{height:auto;padding:0;background:transparent;border:0}.shot-list-toolbar__views{padding:0!important;background:transparent!important}.shot-list-toolbar__views:deep(.el-radio-button__inner){display:flex;gap:6px;align-items:center;color:var(--sg-text-muted);background:var(--sg-surface);border-color:var(--sg-border);box-shadow:none}.shot-list-toolbar__views:deep(.el-radio-button__original-radio:checked+.el-radio-button__inner){color:var(--sg-accent);background:var(--sg-accent-soft);border-color:rgba(255,182,87,.32);box-shadow:-1px 0 0 0 rgba(255,182,87,.32)}.shot-card{padding:0}.shot-card:deep(.el-card__body){padding:12px}.shot-card:deep(.el-card__body)>p{min-height:44px;margin:11px 0;color:var(--sg-text-secondary);font-size:12px;line-height:1.55}.story-frame{display:block;padding:0}.story-frame:deep(.el-card__body){display:grid;grid-template-columns:45px 230px minmax(0,1fr);gap:14px;align-items:center;padding:10px}@media(max-width:760px){.story-frame:deep(.el-card__body){grid-template-columns:35px 120px minmax(0,1fr)}}
 .shot-filters{align-items:start;grid-template-columns:minmax(200px,1.4fr) repeat(2,minmax(100px,.65fr)) minmax(240px,1.3fr) repeat(3,minmax(100px,.65fr)) auto}

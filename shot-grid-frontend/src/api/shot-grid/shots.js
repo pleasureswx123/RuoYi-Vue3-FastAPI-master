@@ -57,6 +57,18 @@ export function createEpisode(projectId, data) {
   })
 }
 
+export function updateEpisode(projectId, episodeId, data) {
+  return request({ url: projectUrl(projectId, `/episodes/${assertPositiveId(episodeId, '集')}`), method: 'put', data, silentError: true })
+}
+
+export function deleteEpisode(projectId, episodeId, data) {
+  return request({ url: projectUrl(projectId, `/episodes/${assertPositiveId(episodeId, '集')}`), method: 'delete', data, silentError: true })
+}
+
+export function deleteScene(projectId, sceneId, data) {
+  return request({ url: projectUrl(projectId, `/scenes/${assertPositiveId(sceneId, '场次')}`), method: 'delete', data, silentError: true })
+}
+
 export function getScenePage(projectId, episodeId, params, options = {}) {
   return request({
     url: `${projectUrl(projectId, '/episodes')}/${assertPositiveId(episodeId, '集')}/scenes`,
@@ -173,7 +185,8 @@ export function assignShotTask(projectId, shotId, data) {
 }
 
 export function batchAssignShotTasks(projectId, assigneeUserId, items) {
-  const normalizedAssigneeUserId = assertPositiveId(assigneeUserId, '制作人')
+  const ids = Array.isArray(assigneeUserId) ? assigneeUserId : [assigneeUserId]
+  const normalizedIds = ids.map(id => assertPositiveId(id, '制作人'))
   if (!Array.isArray(items) || !items.length) {
     throw new TypeError('请至少选择一个镜头')
   }
@@ -190,7 +203,7 @@ export function batchAssignShotTasks(projectId, assigneeUserId, items) {
   return request({
     url: projectUrl(projectId, '/shots/batch-assign'),
     method: 'post',
-    data: { assigneeUserId: normalizedAssigneeUserId, items: normalizedItems },
+    data: { ...(Array.isArray(assigneeUserId) ? { assigneeUserIds: normalizedIds } : { assigneeUserId: normalizedIds[0] }), items: normalizedItems },
     silentError: true
   })
 }

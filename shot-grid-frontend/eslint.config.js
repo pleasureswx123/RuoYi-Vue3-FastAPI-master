@@ -4,7 +4,7 @@ import globals from 'globals'
 
 export default [
   {
-    ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'docs/**', '参考资料/**']
+    ignores: ['dist/**', 'dist-desktop/**', 'src-tauri/target/**', 'coverage/**', 'node_modules/**', 'docs/**', '参考资料/**']
   },
   js.configs.recommended,
   ...pluginVue.configs['flat/essential'],

@@ -1,8 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { ElButton, ElDatePicker, ElSelect } from 'element-plus'
+import { ElButton, ElDatePicker, ElDropdown, ElInput, ElSelect } from 'element-plus'
 import AppLayout from '@/layout/AppLayout.vue'
-import { getEpisodePage, getScenePage, listShotAssignees } from '@/api/shot-grid/shots'
+import { deleteEpisode, deleteScene, updateEpisode, getEpisodePage, getScenePage, listShotAssignees } from '@/api/shot-grid/shots'
 import { getProjectDetail } from '@/api/shot-grid/projects'
 import { createPinia, setActivePinia } from 'pinia'
 import Cookies from 'js-cookie'
@@ -21,7 +21,7 @@ vi.mock('@/api/platform/auth', () => ({
   logout: vi.fn()
 }))
 vi.mock('@/components/search/GlobalSearchDialog.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('@/api/shot-grid/shots', () => ({ getEpisodePage: vi.fn(), getScenePage: vi.fn(), listShotAssignees: vi.fn() }))
+vi.mock('@/api/shot-grid/shots', () => ({ deleteEpisode: vi.fn(), deleteScene: vi.fn(), updateEpisode: vi.fn(), getEpisodePage: vi.fn(), getScenePage: vi.fn(), listShotAssignees: vi.fn() }))
 vi.mock('@/api/shot-grid/projects', () => ({ getProjectDetail: vi.fn() }))
 vi.mock('@/api/shot-grid/navigation', () => ({ getShotGridNavigation: vi.fn() }))
 
@@ -336,4 +336,68 @@ it('制作人员按已选项目浏览全部镜头和资产，并可筛选场次�
   expect(session.workbenchParams()).toEqual({ projectId: '7' })
   expect(session.permissions).not.toContain('shotgrid:task:assign')
   wrapper.unmount()
+})
+
+
+it('从集菜单改名并删除，失败时保留集与提示，成功时清理选中范围', async () => {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const session = useSessionStore()
+  session.permissions = ['shotgrid:episode:list', 'shotgrid:episode:edit', 'shotgrid:episode:archive', 'shotgrid:scene:list', 'shotgrid:scene:archive', 'shotgrid:shot:list']
+  session.navigation = [{ routeKey: 'shots' }]
+  session.selectProject(7)
+  session.workspaceFilters.episodeId = '2'
+  const episode = { episodeId: 2, episodeNo: 1, episodeCode: 'EP001', episodeName: '开场', lockVersion: 0 }
+  getProjectDetail.mockResolvedValue({ data: { projectId: 7, projectStatus: 'active', myProjectRoles: ['director'] } })
+  getEpisodePage.mockResolvedValue({ rows: [episode], total: 1 })
+  updateEpisode.mockResolvedValue({ data: { ...episode, episodeName: '序章', lockVersion: 1 } })
+  getScenePage.mockResolvedValue({ rows: [{ sceneId: 4, sceneNo: 1, sceneName: '开场', lockVersion: 0 }], total: 1 })
+  deleteScene.mockRejectedValueOnce(new ApiError('场次内还有镜头', { errorKey: 'SG_SCENE_NOT_EMPTY' })).mockResolvedValue({})
+  deleteEpisode.mockRejectedValueOnce(new ApiError('集内还有场次', { errorKey: 'SG_EPISODE_NOT_EMPTY' }))
+    .mockResolvedValueOnce({ data: { ...episode, lifecycleStatus: 'archived', lockVersion: 2 } })
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/shots', name: 'shots', component: { template: '<div />' } }
+  ] })
+  await router.push('/shots?projectId=7')
+  const wrapper = mount(AppLayout, { attachTo: document.body, global: { plugins: [pinia, router] } })
+  const click = async label => {
+    await wrapper.findAllComponents(ElButton).find(item => item.text() === label).trigger('click')
+    await flushPromises()
+  }
+  try {
+    await flushPromises()
+    await wrapper.get('.el-sub-menu__title').trigger('click')
+    await wrapper.get('[aria-label="管理集 开场"]').trigger('click')
+    wrapper.getComponent(ElDropdown).vm.$emit('command', 'edit')
+    await flushPromises()
+    const input = wrapper.getComponent(ElInput)
+    await input.get('input').setValue('  ')
+    await click('保存名称')
+    expect(updateEpisode).not.toHaveBeenCalled()
+    await input.get('input').setValue('序章')
+    await click('保存名称')
+    expect(updateEpisode).toHaveBeenCalledWith('7', 2, { lockVersion: 0, episodeName: '序章' })
+    expect(wrapper.get('[aria-label="管理集 序章"]').exists()).toBe(true)
+    wrapper.getComponent(ElDropdown).vm.$emit('command', 'delete')
+    await flushPromises()
+    await click('确认删除')
+    expect(document.body.textContent).toContain('集内还有场次')
+    expect(session.workspaceFilters.episodeId).toBe('2')
+    await click('查看集内场次')
+    await wrapper.get('[aria-label="删除场次 开场"]').trigger('click')
+    await click('确认删除')
+    await click('查看场内镜头')
+    expect(session.workspaceFilters).toMatchObject({ episodeId: '2', sceneId: '4' })
+    expect(session.episodeChange.action).toBe('viewShots')
+    await wrapper.get('[aria-label="删除场次 开场"]').trigger('click')
+    await click('确认删除')
+    expect(deleteScene).toHaveBeenCalledWith('7', 4, { lockVersion: 0 })
+    expect(wrapper.find('[aria-label="删除场次 开场"]').exists()).toBe(false)
+    wrapper.getComponent(ElDropdown).vm.$emit('command', 'delete')
+    await flushPromises()
+    await click('确认删除')
+    expect(deleteEpisode).toHaveBeenLastCalledWith('7', 2, { lockVersion: 1 })
+    expect(wrapper.find('[aria-label="管理集 序章"]').exists()).toBe(false)
+    expect(session.workspaceFilters.episodeId).toBe('')
+  } finally { wrapper.unmount() }
 })

@@ -347,7 +347,7 @@ onBeforeUnmount(() => {
 .shot-form__grid--identity{grid-template-columns:repeat(4,minmax(0,1fr));align-items:start}
 @media(max-width:700px){.shot-form__grid--identity{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.shot-form__grid--identity{grid-template-columns:1fr}}
-.shot-form__label-help{display:inline-flex;align-items:center;gap:5px}.shot-form__help-icon{color:var(--sg-text-muted);cursor:help}.shot-form__help-icon:focus-visible{outline:2px solid var(--sg-accent);outline-offset:2px;border-radius:50%}
+.shot-form__label-help{display:inline-flex;align-items:center;gap:5px}.shot-form__help-icon{color:var(--sg-text-muted);cursor:help}
 .shot-form__grid--parameters{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:700px){.shot-form__grid--parameters{grid-template-columns:1fr}}
 </style>

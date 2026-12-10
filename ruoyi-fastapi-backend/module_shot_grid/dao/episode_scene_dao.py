@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import asc, desc, func, or_, select
@@ -209,6 +210,41 @@ class ShotGridEpisodeSceneDao:
         db.add(episode)
         await db.flush()
         return episode
+
+    @staticmethod
+    async def has_children(db: AsyncSession, project_id: int, parent_id: int, *, episode: bool) -> bool:
+        child = ShotGridScene if episode else ShotGridShot
+        parent = child.episode_id if episode else child.scene_id
+        return bool(
+            await db.scalar(
+                select(
+                    select(1)
+                    .where(
+                        child.project_id == project_id,
+                        parent == parent_id,
+                        child.del_flag == '0',
+                    )
+                    .exists()
+                )
+            )
+        )
+
+    @staticmethod
+    async def lock_episode_directory_operations(
+        db: AsyncSession, project_id: int, episode_id: int
+    ) -> Sequence[ShotGridStorageOperation]:
+        return (
+            await db.scalars(
+                select(ShotGridStorageOperation)
+                .where(
+                    ShotGridStorageOperation.project_id == project_id,
+                    ShotGridStorageOperation.aggregate_type == 'episode',
+                    ShotGridStorageOperation.aggregate_id == episode_id,
+                    ShotGridStorageOperation.operation_type == 'ensure_episode_directory',
+                )
+                .with_for_update()
+            )
+        ).all()
 
     @staticmethod
     async def has_active_scenes(db: AsyncSession, project_id: int, episode_id: int) -> bool:

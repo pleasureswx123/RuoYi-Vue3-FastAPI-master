@@ -57,8 +57,9 @@ def test_global_mine_statement_forces_current_assignee_and_active_membership() -
     sql = _compile(statement)
 
     assert 'sg_task.assignee_user_id = 9' in sql
-    assert 'task_assignee_member.user_id = 9' in sql
-    assert "task_assignee_member.member_status = 'active'" in sql
+    assert 'sg_project_member.user_id = 9' in sql
+    assert '9 = any (sg_task.additional_assignee_ids)' in sql
+    assert "sg_project_member.member_status = 'active'" in sql
     assert 'sg_task.project_id =' not in sql
     assert 'row_number() over (partition by sg_version.task_id' in sql
     assert "sg_version_submission.submission_status != 'committed'" in sql
@@ -96,7 +97,7 @@ def test_workbench_filters_unfinished_before_paging_without_expanding_scope() ->
     )
     assert "sg_task.task_status != 'completed'" in sql
     assert 'sg_task.assignee_user_id = 9' in sql
-    assert "task_assignee_member.member_status = 'active'" in sql
+    assert "sg_project_member.member_status = 'active'" in sql
     order = sql.rsplit('order by ', 1)[1]
     assert order.index("'revision'") < order.index("'in_progress'") < order.index("'pending_review'")
     assert (
@@ -139,7 +140,8 @@ def test_workspace_filters_intersect_mine_scope_and_planned_period() -> None:
     assert 'sg_task.project_id = 10' in sql
     assert 'sg_task.assignee_user_id = 8' in sql
     assert 'sg_task.assignee_user_id = 9' in sql
-    assert 'task_assignee_member.user_id = 9' in sql
+    assert 'sg_project_member.user_id = 9' in sql
+    assert '9 = any (sg_task.additional_assignee_ids)' in sql
     assert "sg_task.expected_end_time >= '2026-10-01 00:00:00'" in sql
     assert "sg_task.expected_start_time <= '2026-10-31 23:59:59.999999'" in sql
     assert 'sg_task.expected_start_time is not null' in sql

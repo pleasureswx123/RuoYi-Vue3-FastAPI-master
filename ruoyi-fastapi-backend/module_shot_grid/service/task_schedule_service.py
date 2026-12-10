@@ -12,7 +12,7 @@ from module_admin.entity.vo.user_vo import CurrentUserModel
 from module_shot_grid.dao.project_audit_dao import ShotGridProjectAuditDao
 from module_shot_grid.dao.task_dao import ShotGridTaskDao
 from module_shot_grid.dao.task_schedule_dao import ShotGridTaskScheduleDao
-from module_shot_grid.entity.do.task_do import ShotGridTask
+from module_shot_grid.entity.do.task_do import ShotGridTask, task_assignee_ids
 from module_shot_grid.entity.do.task_schedule_change_do import ShotGridTaskScheduleChange
 from module_shot_grid.entity.vo.access_vo import ShotGridProjectAccessModel
 from module_shot_grid.entity.vo.task_schedule_vo import (
@@ -142,7 +142,7 @@ class ShotGridTaskScheduleService:
         task = await ShotGridTaskDao.get_task_detail(db, task_id)
         if task is None:
             raise shot_grid_error(404, 'SG_TASK_NOT_FOUND', '任务不存在或不可见')
-        if not (access.has_all_scope or access.has_role('director')) and task.get('assignee_user_id') != actor_user_id:
+        if not (access.has_all_scope or access.has_role('director')) and actor_user_id not in task_assignee_ids(task):
             raise shot_grid_error(403, 'SG_PROJECT_ACCESS_DENIED', '制作人员只能查看本人任务的排期历史')
 
         rows, total = await ShotGridTaskScheduleDao.get_schedule_changes(
@@ -227,14 +227,18 @@ class ShotGridTaskScheduleService:
             if await ShotGridTaskDao.get_assignable_member(db, project_id, task.assignee_user_id) is None:
                 raise shot_grid_error(409, 'SG_TASK_SCHEDULE_READ_ONLY', '当前负责人已不是有效项目制作人员')
 
-            overlap_task_ids = await ShotGridTaskScheduleDao.find_overlap_task_ids(
-                db,
-                project_id=project_id,
-                task_id=task_id,
-                assignee_user_id=task.assignee_user_id,
-                start_time=command.expected_start_time,
-                end_time=command.expected_end_time,
-            )
+            overlap_task_ids = []
+            for user_id in task_assignee_ids(task):
+                matches = await ShotGridTaskScheduleDao.find_overlap_task_ids(
+                    db,
+                    project_id=project_id,
+                    task_id=task_id,
+                    assignee_user_id=user_id,
+                    start_time=command.expected_start_time,
+                    end_time=command.expected_end_time,
+                )
+                overlap_task_ids.extend(matches)
+            overlap_task_ids = sorted(set(overlap_task_ids))
             # 排期允许重叠，仅记录实际重叠任务用于查询与审计，不要求二次确认。
 
             from_start = task.expected_start_time

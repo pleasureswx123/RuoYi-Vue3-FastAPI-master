@@ -36,9 +36,10 @@ export function shotAssigneeName(assignee, members = []) {
   const userId = Number(assignee.userId)
   const member = (Array.isArray(members) ? members : [])
     .find(item => Number(item?.userId) === userId)
-  return String(member?.userName || assignee.userName || '').trim()
+  const name = String(member?.userName || assignee.userName || '').trim()
     || String(member?.nickName || assignee.nickName || '').trim()
     || `用户 ${assignee.userId}`
+  return [name, ...(assignee.additionalNames || [])].join('、')
 }
 
 export function shotAssigneeOptionLabel(member) {

@@ -209,8 +209,7 @@ defineExpose({ open, openTarget })
 .nas-folder-menu__item :deep(.el-icon) { margin-right: 9px; font-size: 17px; color: var(--el-text-color-secondary); }
 .nas-folder-menu__item--primary.el-button { color: var(--el-text-color-primary); font-weight: 500; }
 .nas-folder-menu__item--primary :deep(.el-icon) { color: var(--el-color-primary); }
-.nas-folder-menu__item.el-button:not(.is-disabled):hover,
-.nas-folder-menu__item.el-button:not(.is-disabled):focus-visible { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
-.nas-folder-menu__item.el-button:focus-visible { outline: 2px solid var(--el-color-primary-light-5); outline-offset: -2px; }
+.nas-folder-menu__item.el-button:not(.is-disabled):hover { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+
 .nas-folder-menu__divider { height: 1px; margin: 3px 10px; background: var(--el-border-color-lighter); }
 </style>

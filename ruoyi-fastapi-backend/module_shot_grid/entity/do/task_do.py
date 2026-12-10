@@ -1,4 +1,7 @@
+from typing import Any
+
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     Column,
@@ -8,8 +11,12 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    any_,
+    or_,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.sql.elements import ColumnElement
 
 from config.database import Base
 from module_shot_grid.entity.do.base_do import SHOT_GRID_DATETIME, SHOT_GRID_JSON, ShotGridMutableAuditMixin
@@ -29,6 +36,13 @@ class ShotGridTask(ShotGridMutableAuditMixin, Base):
     task_name = Column(String(240), nullable=False, comment='任务名称')
     task_kind = Column(String(20), nullable=False, comment='任务类型')
     assignee_user_id = Column(BigInteger, nullable=False, comment='负责人用户ID')
+    additional_assignee_ids = Column(
+        JSON().with_variant(ARRAY(BigInteger), 'postgresql'),
+        nullable=False,
+        default=list,
+        server_default=text("'{}'"),
+        comment='镜头其他同权制作人ID',
+    )
     task_status = Column(String(20), nullable=False, server_default='not_started', comment='任务状态')
     priority = Column(String(10), nullable=False, server_default='normal', comment='任务优先级')
     due_date = Column(Date, nullable=True, comment='截止日期')
@@ -44,6 +58,12 @@ class ShotGridTask(ShotGridMutableAuditMixin, Base):
     )
 
     __table_args__ = (
+        CheckConstraint(
+            "(task_kind = 'shot_video' OR cardinality(additional_assignee_ids) = 0) "
+            'AND array_position(additional_assignee_ids, assignee_user_id) IS NULL '
+            'AND array_position(additional_assignee_ids, NULL) IS NULL',
+            name='ck_sg_task_additional_assignees',
+        ).ddl_if(dialect='postgresql'),
         ForeignKeyConstraint(
             ['project_id', 'assignee_user_id'],
             ['sg_project_member.project_id', 'sg_project_member.user_id'],
@@ -137,3 +157,17 @@ class ShotGridTask(ShotGridMutableAuditMixin, Base):
         ),
         {'comment': 'Shot Grid制作任务表'},
     )
+
+
+def task_assignee_ids(task: ShotGridTask | dict[str, Any]) -> list[int]:
+    if isinstance(task, dict):
+        first = task.get('assignee_user_id')
+        others = task.get('additional_assignee_ids')
+    else:
+        first = task.assignee_user_id
+        others = getattr(task, 'additional_assignee_ids', None)
+    return ([first] if first is not None else []) + list(others or [])
+
+
+def assigned_to(task: type[ShotGridTask], user_id: int | ColumnElement[int]) -> ColumnElement[bool]:
+    return or_(task.assignee_user_id == user_id, any_(task.additional_assignee_ids) == user_id)

@@ -93,15 +93,15 @@ docker compose -f docker-compose.dev.yml stop postgres redis
    Set-Location 'D:\work\RuoYi-Vue3-FastAPI-master\RuoYi-Vue3-FastAPI-master'
    ```
 
-2. 确认本机项目代码是本次准备发布的内容，并连上公司内网。下面以发布 **V0.1.11** 为例。每次把 `0.1.11` 换成高于线上版本的新版本号，把引号里的文字换成用户在更新提示中应看到的说明。
+2. 确认本机项目代码是本次准备发布的内容，并连上公司内网。下面以发布 **V0.1.13** 为例。每次把 `0.1.13` 换成高于线上版本的新版本号，把引号里的文字换成用户在更新提示中应看到的说明。
 
    ```powershell
-   .\deploy\publish-desktop.ps1 -Version 0.1.11 -Notes '优化镜头列表的点击响应。'
+   npm.cmd --prefix shot-grid-frontend run build:desktop -- -Version 0.1.13 -Notes '优化镜头列表的点击响应。'
    ```
 
-3. 等到终端显示 **Shot Grid V0.1.11 已发布**。这条命令会生成 Windows 安装包、为版本说明和安装包摘要签名、上传到内网服务器，并在校验成功后切换线上版本。下次只发桌面新版时，重复前两步即可。
+3. 等到终端显示 **Shot Grid V0.1.13 已发布**。这条命令会生成 Windows 安装包、为版本说明和安装包摘要签名、上传到内网服务器，并在校验成功后切换线上版本。下次只发桌面新版时，重复前两步即可。
 
-**安装包在哪？** 本地打开 `shot-grid-frontend\src-tauri\target\release\bundle\nsis\`，可找到例如 `Shot Grid_0.1.11_x64-setup.exe`。服务器上的固定下载路径为 `http://192.168.10.122:12581/desktop-updates/<版本号>/ShotGrid-setup.exe`，把占位符换成实际发布的数字版本号即可。
+**安装包在哪？** 本地打开 `shot-grid-frontend\src-tauri\target\release\bundle\nsis\`，可找到例如 `Shot Grid_0.1.13_x64-setup.exe`。服务器上的固定下载路径为 `http://192.168.10.122:12581/desktop-updates/<版本号>/ShotGrid-setup.exe`，把占位符换成实际发布的数字版本号即可。
 
 **同事怎么更新？** 使用 V0.1.9 或更早版本的同事，先手动安装一次[支持更新的 V0.1.10](http://192.168.10.122:12581/desktop-updates/0.1.10/ShotGrid-setup.exe)。此后启动桌面端会自动检查，也可以在工作区右上角点「检查更新」。用户确认下载，保存工作后确认安装，安装成功后工作台会重新打开。
 

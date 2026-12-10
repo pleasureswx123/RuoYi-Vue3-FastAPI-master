@@ -28,7 +28,7 @@ from module_shot_grid.entity.do.review_do import (
     ShotGridVersionIssueResponse,
 )
 from module_shot_grid.entity.do.storage_do import ShotGridProjectStorage
-from module_shot_grid.entity.do.task_do import ShotGridTask
+from module_shot_grid.entity.do.task_do import ShotGridTask, assigned_to
 from module_shot_grid.entity.do.version_do import (
     ShotGridMediaDerivation,
     ShotGridVersion,
@@ -94,6 +94,7 @@ class ShotGridReviewDao:
                         ShotGridTask.task_status,
                         ShotGridTask.lock_version.label('task_lock_version'),
                         ShotGridTask.assignee_user_id,
+                        ShotGridTask.additional_assignee_ids,
                         ShotGridTask.shot_id,
                         ShotGridTask.asset_item_id,
                         ShotGridTask.lock_version,
@@ -201,7 +202,7 @@ class ShotGridReviewDao:
             content = content.where(task.task_kind == query.task_kind)
         content = content.where(*production_period_conditions(task, query))
         if query.assignee_user_id is not None:
-            content = content.where(task.assignee_user_id == query.assignee_user_id)
+            content = content.where(assigned_to(task, query.assignee_user_id))
         if query.submitted_by is not None:
             content = content.where(version.submitted_by == query.submitted_by)
         if query.submitter_keyword and query.submitter_keyword.strip():
@@ -391,7 +392,7 @@ class ShotGridReviewDao:
         )
         statement = statement.where(*production_period_conditions(ShotGridTask, query))
         if query.assignee_user_id is not None:
-            statement = statement.where(ShotGridTask.assignee_user_id == query.assignee_user_id)
+            statement = statement.where(assigned_to(ShotGridTask, query.assignee_user_id))
         if query.project_id is not None:
             statement = statement.where(ShotGridVersion.project_id == query.project_id)
         if query.project_keyword and query.project_keyword.strip():
@@ -487,6 +488,7 @@ class ShotGridReviewDao:
                         ShotGridTask.task_status,
                         ShotGridTask.lock_version.label('task_lock_version'),
                         ShotGridTask.assignee_user_id,
+                        ShotGridTask.additional_assignee_ids,
                         ShotGridTask.shot_id,
                         ShotGridTask.asset_item_id,
                         ShotGridShot.duration_ms.label('shot_duration_ms'),
@@ -550,6 +552,7 @@ class ShotGridReviewDao:
                         ShotGridTask.task_status,
                         ShotGridTask.lock_version.label('task_lock_version'),
                         ShotGridTask.assignee_user_id,
+                        ShotGridTask.additional_assignee_ids,
                         ShotGridTask.shot_id,
                         ShotGridTask.asset_item_id,
                     )
@@ -669,6 +672,7 @@ class ShotGridReviewDao:
                         ShotGridVersion.lock_version,
                         ShotGridTask.task_name,
                         ShotGridTask.assignee_user_id,
+                        ShotGridTask.additional_assignee_ids,
                         ShotGridTask.lock_version.label('task_lock_version'),
                         ShotGridTask.task_status,
                         select(SysUser.user_name)

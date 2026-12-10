@@ -354,7 +354,9 @@ describe('资产管理真实列表页', () => {
       expect(wrapper.findComponent({ name: 'AssetResultsPanel' }).exists()).toBe(false)
       await wrapper.find('.el-table__row--level-1').findAllComponents(ElButton).find(button => button.text() === assetItem.productionItem).trigger('click'); await flushPromises()
       expect(wrapper.getComponent({ name: 'AssetResultsPanel' }).props()).toMatchObject({ projectId: 8, assetId: 31, assetItemId: 41 })
-      expect(wrapper.findAllComponents(ElDrawer).some(drawer => drawer.props('size') === 'min(440px, 92vw)')).toBe(true)
+      const drawer = wrapper.findAllComponents(ElDrawer).find(item => item.props('title') === '资产制作分项')
+      expect(drawer.props()).toMatchObject({ direction: 'rtl', resizable: true, modelValue: true })
+      expect(drawer.vm.$attrs.style['--sg-results-width']).toBe('min(440px, 40vw)')
       await switchProjectContext(wrapper, 9)
       expect(wrapper.findComponent({ name: 'AssetResultsPanel' }).exists()).toBe(false)
     } finally { wrapper.unmount() }

@@ -10,6 +10,7 @@ from module_shot_grid.entity.do.asset_do import (
     ShotGridShotAssetRequirement,
 )
 from module_shot_grid.entity.do.daily_record_do import ShotGridDailyRecord
+from module_shot_grid.entity.do.feedback_message_do import ShotGridFeedbackMessage
 from module_shot_grid.entity.do.final_delivery_do import ShotGridFinalDelivery
 from module_shot_grid.entity.do.import_do import ShotGridImportBatch
 from module_shot_grid.entity.do.project_do import (
@@ -55,6 +56,7 @@ __all__ = [
     'ShotGridAssetItem',
     'ShotGridDailyRecord',
     'ShotGridEpisode',
+    'ShotGridFeedbackMessage',
     'ShotGridFinalDelivery',
     'ShotGridImportBatch',
     'ShotGridIssueComment',

@@ -271,10 +271,6 @@ html.dark .asset-status-tag.el-tag {
   background: var(--sg-fill-soft);
 }
 
-.sg-detail-drawer__header .el-drawer__close-btn:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: 2px;
-}
 
 @media (max-width: 760px) {
   .sg-detail-drawer {
@@ -322,13 +318,41 @@ a {
   text-decoration: none;
 }
 
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-.el-button:focus-visible,
-.el-input__wrapper:focus-within {
-  outline: 2px solid var(--sg-accent);
-  outline-offset: 2px;
+/* 弹层挂载到 body，选择规则与页面共用。 */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input, textarea, [contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:focus, :focus-visible,
+.el-checkbox__original:focus-visible + .el-checkbox__inner,
+.el-radio__original:focus-visible + .el-radio__inner,
+.el-switch__input:focus-visible ~ .el-switch__core {
+  outline: none !important;
+}
+
+/* 输入控件保留常态边框及表单校验反馈。 */
+.el-input, .el-textarea, .el-date-editor {
+  --el-input-focus-border-color: var(--el-input-border-color, var(--el-border-color)) !important;
+}
+
+.el-range-editor.is-active:not(:hover),
+.el-select__wrapper.is-focused:not(:hover) {
+  box-shadow: 0 0 0 1px var(--el-border-color) inset;
+}
+
+.el-tabs__item:focus-visible {
+  box-shadow: none;
+}
+
+.el-dropdown-menu__item:not(.is-disabled):focus:not(:hover) {
+  color: var(--el-text-color-regular);
+  background: transparent;
 }
 
 .sg-select {
@@ -349,9 +373,6 @@ input:focus-visible,
   box-shadow: 0 0 0 1px rgba(255, 182, 87, 0.46) inset;
 }
 
-.sg-select .el-select__wrapper.is-focused {
-  box-shadow: 0 0 0 1px var(--sg-accent) inset;
-}
 
 .sg-select .el-select__placeholder,
 .sg-select .el-select__selected-item {
@@ -382,9 +403,6 @@ input:focus-visible,
   box-shadow: 0 0 0 1px rgba(255, 182, 87, 0.46) inset;
 }
 
-.sg-input .el-input__wrapper.is-focus {
-  box-shadow: 0 0 0 1px var(--sg-accent) inset;
-}
 
 .el-select__popper.el-popper {
   background: var(--sg-surface-raised);

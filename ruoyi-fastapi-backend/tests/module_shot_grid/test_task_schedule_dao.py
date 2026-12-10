@@ -54,7 +54,8 @@ def test_schedule_statement_uses_current_or_baseline_window_and_stable_group_ord
     assert 'sg_task.baseline_start_time <' in sql
     assert 'sg_task.baseline_end_time >' in sql
     assert "sg_task.task_kind = 'shot_video'" in sql
-    assert 'sg_task.assignee_user_id in (7)' in sql
+    assert 'sg_task.assignee_user_id = 7' in sql
+    assert '7 = any (sg_task.additional_assignee_ids)' in sql
     assert "sg_task.task_status in ('in_progress')" in sql
     assert "sg_task.priority in ('high')" in sql
     assert 'sg_shot.episode_id in (3)' in sql

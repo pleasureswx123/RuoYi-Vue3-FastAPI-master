@@ -29,15 +29,14 @@ const expandedInfo = ref([])
 const shotLabel = computed(() => [props.shot.episodeCode, props.shot.sceneCode, props.shot.shotCode].filter(Boolean).join(' / '))
 const requestError = ref(null)
 const form = reactive({
-  assigneeUserId: props.shot.task?.assignee?.userId ? String(props.shot.task.assignee.userId) : ''
+  assigneeUserIds: props.shot.task?.assignee?.userId ? [props.shot.task.assignee.userId, ...(props.shot.task.assignee.additionalUserIds || [])] : []
 })
 const candidates = computed(() => props.members.filter(member => memberRoles(member).includes('creator')))
 const isReassign = computed(() => Boolean(props.shot.task))
 const assignFormRules = {
-  assigneeUserId: [{
+  assigneeUserIds: [{
     validator: (_rule, value, callback) => {
-      const userId = Number(value)
-      if (!Number.isSafeInteger(userId) || userId <= 0) {
+      if (!value?.length || !value.every(id => candidates.value.some(member => member.userId === id))) {
         callback(new Error('请选择制作人员'))
         return
       }
@@ -54,9 +53,8 @@ async function submit() {
     ? await assignFormRef.value.validate().catch(() => false)
     : false
   if (!valid) return
-  const userId = Number(form.assigneeUserId)
   const payload = {
-    assigneeUserId: userId
+    assigneeUserIds: [...form.assigneeUserIds]
   }
   if (isReassign.value) {
     payload.taskLockVersion = props.shot.task.lockVersion
@@ -86,8 +84,8 @@ function closeDialog() {
         <p class="assign-form__description">{{ shot.description || '暂无制作内容' }}</p>
         <p v-if="isReassign" class="assign-form__current"><span>当前制作人</span><strong>{{ shotAssigneeName(shot.task?.assignee, members) }}</strong></p>
       </section>
-      <el-form-item :label="isReassign ? '新制作人' : '主制作人'" prop="assigneeUserId" required>
-        <el-select v-model="form.assigneeUserId" class="sg-select" filterable placeholder="请选择制作人" :disabled="busy || !candidates.length"><el-option label="请选择项目成员" value="" /><el-option v-for="member in candidates" :key="member.userId" :label="member.userName ? `${member.nickName}（${member.userName}）` : member.nickName" :value="String(member.userId)" /></el-select>
+      <el-form-item :label="isReassign ? '新制作人' : '制作人'" prop="assigneeUserIds" required>
+        <el-select v-model="form.assigneeUserIds" class="sg-select" multiple filterable placeholder="请选择制作人" :disabled="busy || !candidates.length"><el-option v-for="member in candidates" :key="member.userId" :label="member.userName ? `${member.nickName}（${member.userName}）` : member.nickName" :value="member.userId" /></el-select>
         <small v-if="!candidates.length">当前项目暂无有效制作人员。</small>
       </el-form-item>
       <el-collapse v-if="!isReassign" v-model="expandedInfo" class="assign-form__production">

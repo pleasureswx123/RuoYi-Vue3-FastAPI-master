@@ -3309,7 +3309,7 @@ CREATE TABLE IF NOT EXISTS sg_feedback_message (
 CREATE INDEX IF NOT EXISTS ix_sg_feedback_message_recipient ON sg_feedback_message(recipient_id, message_id);
 
 delete from alembic_version;
-insert into alembic_version(version_num) values ('20261118_46');
+insert into alembic_version(version_num) values ('20261210_47');
 
 
 CREATE OR REPLACE FUNCTION "find_in_set"(int8, varchar)
@@ -3599,3 +3599,9 @@ INSERT INTO sys_role_menu(role_id,menu_id)
 SELECT DISTINCT rm.role_id,new.menu_id FROM sys_role_menu rm JOIN sys_menu old ON old.menu_id=rm.menu_id
 JOIN sys_menu new ON (new.perms='shotgrid:daily:write' AND old.perms='shotgrid:task:list') OR (new.perms='shotgrid:daily:stats' AND old.perms='shotgrid:task:schedule')
 ON CONFLICT DO NOTHING;
+
+ALTER TABLE sg_task ADD COLUMN IF NOT EXISTS additional_assignee_ids bigint[] NOT NULL DEFAULT '{}';
+ALTER TABLE sg_task ADD CONSTRAINT ck_sg_task_additional_assignees CHECK
+  ((task_kind = 'shot_video' OR cardinality(additional_assignee_ids) = 0)
+   AND array_position(additional_assignee_ids, assignee_user_id) IS NULL
+   AND array_position(additional_assignee_ids, NULL) IS NULL);

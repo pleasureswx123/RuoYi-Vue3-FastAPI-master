@@ -90,7 +90,7 @@ describe('制作任务调整', () => {
     getTaskDetail.mockResolvedValue({ data: { lockVersion: 3, referenceDescription: '已有参考说明', referenceFiles: [] } })
     await open({ shots: [shots[0]], permissions: ['shotgrid:shot:edit'] })
     const keys = wrapper.findAllComponents(ProductionAdjustmentField).map(item => item.props('field').key)
-    expect(keys).not.toContain('assigneeUserId')
+    expect(keys).not.toContain('assigneeUserIds')
     expect(keys).not.toContain('expectedRange')
     expect(keys).not.toContain('priority')
     expect(document.body.textContent).toContain('已有参考说明')
@@ -127,19 +127,19 @@ describe('制作任务调整', () => {
   })
 
   it('批量制作人入口预选负责人，保存只提交负责人字段，重置保留预选', async () => {
-    await open({ initialFields: ['assigneeUserId'] })
-    expect(wrapper.getComponent(ElCheckboxGroup).props('modelValue')).toEqual(['assigneeUserId'])
+    await open({ initialFields: ['assigneeUserIds'] })
+    expect(wrapper.getComponent(ElCheckboxGroup).props('modelValue')).toEqual(['assigneeUserIds'])
     await click('重置')
-    expect(wrapper.getComponent(ElCheckboxGroup).props('modelValue')).toEqual(['assigneeUserId'])
-    await setValue('assigneeUserId', 8)
+    expect(wrapper.getComponent(ElCheckboxGroup).props('modelValue')).toEqual(['assigneeUserIds'])
+    await setValue('assigneeUserIds', [7, 8])
     await click('下一步：核对修改'); await click('应用到 2 个镜头')
-    expect(adjustShotProduction.mock.calls[0][1].items.map(row => row.changes)).toEqual([{ assigneeUserId: 8 }, { assigneeUserId: 8 }])
+    expect(adjustShotProduction.mock.calls[0][1].items.map(row => row.changes)).toEqual([{ assigneeUserIds: [7, 8] }, { assigneeUserIds: [7, 8] }])
   })
 
   it('预选字段仍按当前权限过滤，不增加改派授权', async () => {
-    await open({ permissions: ['shotgrid:task:edit'], initialFields: ['assigneeUserId'] })
+    await open({ permissions: ['shotgrid:task:edit'], initialFields: ['assigneeUserIds'] })
     expect(wrapper.getComponent(ElCheckboxGroup).props('modelValue')).toEqual([])
-    expect(wrapper.findAllComponents(ProductionAdjustmentField).some(item => item.props('field').key === 'assigneeUserId')).toBe(false)
+    expect(wrapper.findAllComponents(ProductionAdjustmentField).some(item => item.props('field').key === 'assigneeUserIds')).toBe(false)
   })
   it('参考资料仅上传一次并追加到全部所选任务，上传失败保持可重试', async () => {
     await open()
@@ -230,8 +230,8 @@ describe('制作任务调整', () => {
   })
   it('调整制作人可直接保存，不要求额外确认重叠', async () => {
     await open()
-    await choose(['assigneeUserId'])
-    await setValue('assigneeUserId', 8)
+    await choose(['assigneeUserIds'])
+    await setValue('assigneeUserIds', [7, 8])
     await reason(); await click('下一步：核对修改'); await click('应用到 2 个镜头')
     expect(adjustShotProduction).toHaveBeenCalledTimes(1)
     expect(adjustShotProduction.mock.calls[0][1]).not.toHaveProperty('overlapAcknowledged')

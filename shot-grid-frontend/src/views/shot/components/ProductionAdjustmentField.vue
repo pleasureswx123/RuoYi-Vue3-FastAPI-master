@@ -9,7 +9,7 @@ const priorityOptions = [{ label: '低', value: 'low' }, { label: '普通', valu
 </script>
 <template><div class="adjustment-field">
   <ScheduleDateRangePicker v-if="field.type === 'range'" v-model="value" type="datetimerange" value-format="YYYY-MM-DDTHH:mm:ss" range-separator="至" start-placeholder="计划开始时间" end-placeholder="计划结束时间" style="width:100%" />
-  <el-select v-else-if="field.type === 'member'" v-model="value" filterable placeholder="请选择制作人" :aria-label="field.label" :options="memberOptions" />
+  <el-select v-else-if="field.type === 'member'" v-model="value" multiple filterable placeholder="请选择制作人" :aria-label="field.label" :options="memberOptions" />
   <el-select v-else-if="field.type === 'priority'" v-model="value" :aria-label="field.label" :options="priorityOptions" />
   <el-input-number v-else-if="field.type === 'number' && seconds" v-model="durationSeconds" :min="0" :max="Number.MAX_SAFE_INTEGER / 1000" :precision="3" aria-label="时长（秒）" />
   <el-input-number v-else-if="field.type === 'number'" v-model="value" :min="0" :max="Number.MAX_SAFE_INTEGER" :precision="0" :aria-label="field.label" />

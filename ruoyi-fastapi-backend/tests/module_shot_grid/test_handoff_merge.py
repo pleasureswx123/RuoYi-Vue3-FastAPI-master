@@ -16,7 +16,8 @@ from module_shot_grid.service.review_service import ShotGridReviewService
 
 def test_merge_head_keeps_both_existing_revision_histories() -> None:
     script = ScriptDirectory(str(Path(__file__).resolve().parents[2] / 'alembic'))
-    assert script.get_heads() == ['20261118_46']
+    assert script.get_heads() == ['20261210_47']
+    assert script.get_revision('20261210_47').down_revision == '20261118_46'
     assert script.get_revision('20261118_45').down_revision == '20261116_44'
     assert set(script.get_revision('20261116_44').down_revision) == {'20261026_41', '20261111_43'}
     assert script.get_revision('20261030_41').down_revision == '20261013_40'

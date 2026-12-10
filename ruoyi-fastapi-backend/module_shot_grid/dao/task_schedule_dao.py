@@ -16,7 +16,7 @@ from module_shot_grid.entity.do.project_do import (
     ShotGridScene,
     ShotGridShot,
 )
-from module_shot_grid.entity.do.task_do import ShotGridTask
+from module_shot_grid.entity.do.task_do import ShotGridTask, assigned_to
 from module_shot_grid.entity.do.task_schedule_change_do import ShotGridTaskScheduleChange
 from module_shot_grid.entity.vo.task_schedule_vo import ShotGridScheduleQueryModel
 
@@ -123,6 +123,7 @@ class ShotGridTaskScheduleDao:
                 ShotGridTask.task_status,
                 ShotGridTask.priority,
                 ShotGridTask.assignee_user_id,
+                ShotGridTask.additional_assignee_ids,
                 ShotGridTask.expected_start_time,
                 ShotGridTask.expected_end_time,
                 ShotGridTask.baseline_start_time,
@@ -233,7 +234,9 @@ class ShotGridTaskScheduleDao:
         elif query.target_kind == 'asset_item':
             statement = statement.where(ShotGridTask.task_kind == 'asset_image')
         if query.assignee_user_ids:
-            statement = statement.where(ShotGridTask.assignee_user_id.in_(query.assignee_user_ids))
+            statement = statement.where(
+                or_(*(assigned_to(ShotGridTask, user_id) for user_id in query.assignee_user_ids))
+            )
         if query.task_kinds:
             statement = statement.where(ShotGridTask.task_kind.in_(query.task_kinds))
         if query.task_statuses:
@@ -401,7 +404,7 @@ class ShotGridTaskScheduleDao:
             )
             .where(
                 other.project_id == project_id,
-                other.assignee_user_id == assignee_user_id,
+                assigned_to(other, assignee_user_id),
                 other.task_id != task_id,
                 other.task_status != 'completed',
                 other.del_flag == '0',
@@ -455,7 +458,11 @@ class ShotGridTaskScheduleDao:
                 other,
                 and_(
                     other.project_id == source.project_id,
-                    other.assignee_user_id == source.assignee_user_id,
+                    or_(
+                        assigned_to(other, source.assignee_user_id),
+                        assigned_to(source, other.assignee_user_id),
+                        other.additional_assignee_ids.op('&&')(source.additional_assignee_ids),
+                    ),
                     other.task_id != source.task_id,
                 ),
             )

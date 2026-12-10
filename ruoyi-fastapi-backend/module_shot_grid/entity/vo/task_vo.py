@@ -86,12 +86,40 @@ class ShotGridTaskUpdateModel(ShotGridLockVersionModel):
         return _normalize_optional_text(value)
 
 
-class ShotGridTaskAssignModel(ShotGridApiModel):
+def validate_assignees(ids: list[int]) -> list[int]:
+    if not ids or len(ids) != len(set(ids)) or any(i <= 0 or i > SQL_BIGINT_MAX for i in ids):
+        raise ValueError('制作人必须是不重复的有效用户ID，且至少选择一人')
+    return ids
+
+
+class ShotGridAssignedUsersModel(ShotGridApiModel):
+    assignee_user_id: int = Field(gt=0, le=SQL_BIGINT_MAX)
+    assignee_user_ids: list[int] | None = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def normalize_assignees(cls, values: object) -> object:
+        if isinstance(values, dict):
+            ids = values.get('assigneeUserIds', values.get('assignee_user_ids'))
+            if isinstance(ids, list) and ids and 'assigneeUserId' not in values and 'assignee_user_id' not in values:
+                return {**values, 'assigneeUserId': ids[0]}
+        return values
+
+    @model_validator(mode='after')
+    def check_assignees(self) -> 'ShotGridAssignedUsersModel':
+        if (
+            self.assignee_user_ids is not None
+            and validate_assignees(self.assignee_user_ids)[0] != self.assignee_user_id
+        ):
+            raise ValueError('制作人字段不一致')
+        return self
+
+
+class ShotGridTaskAssignModel(ShotGridAssignedUsersModel):
     """首次分配或受控改派任务。"""
 
     model_config = ConfigDict(extra='forbid')
 
-    assignee_user_id: int = Field(gt=0, le=SQL_BIGINT_MAX, description='唯一主制作人用户ID')
     task_description: str | None = Field(default=None, description='可选制作要求')
     priority: TaskPriority | None = Field(default=None, description='可选任务优先级；首次分配默认 normal')
     due_date: date | None = Field(default=None, description='可选截止日期')
@@ -122,7 +150,7 @@ class ShotGridShotTaskBatchAssignItemModel(ShotGridApiModel):
     task_lock_version: int | None = Field(default=None, ge=0)
 
 
-class ShotGridShotTaskBatchAssignModel(ShotGridApiModel):
+class ShotGridShotTaskBatchAssignModel(ShotGridAssignedUsersModel):
     """批量创建或改派镜头任务；整个请求在同一事务内完成。"""
 
     model_config = ConfigDict(extra='forbid')
@@ -225,6 +253,9 @@ class ShotGridTaskProjectSummaryModel(ShotGridApiModel):
 
 class ShotGridTaskAssigneeModel(ShotGridApiModel):
     """任务负责人摘要；历史任务的成员缩写允许为空。"""
+
+    additional_user_ids: list[int] = Field(default_factory=list)
+    additional_names: list[str] = Field(default_factory=list)
 
     user_id: int
     user_name: str | None = None

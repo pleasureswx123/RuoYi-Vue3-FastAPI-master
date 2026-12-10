@@ -288,6 +288,9 @@ class ShotGridShotBatchDeleteResultModel(ShotGridApiModel):
 class ShotGridShotAssigneeModel(ShotGridApiModel):
     """镜头唯一任务的制作人摘要。"""
 
+    additional_user_ids: list[int] = Field(default_factory=list)
+    additional_names: list[str] = Field(default_factory=list)
+
     user_id: int
     nick_name: str
     producer_code: str | None = None

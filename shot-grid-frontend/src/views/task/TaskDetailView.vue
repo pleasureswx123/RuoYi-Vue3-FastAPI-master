@@ -425,7 +425,7 @@ onBeforeUnmount(() => {
           <p class="sg-eyebrow">{{ task.project.projectCode }} · {{ taskKindMeta(task.taskKind).label }}</p>
           <div class="task-hero__title">
             <h2>{{ task.taskName }}</h2>
-            <el-button v-if="hasPermission('shotgrid:daily:write') && Number(task.assignee?.userId) === Number(sessionStore.user?.userId)" size="small" @click="router.push({ path: '/daily-records', query: { projectId: task.project.projectId, taskId: task.taskId } })">记录今日产出</el-button>
+            <el-button v-if="hasPermission('shotgrid:daily:write') && [task.assignee?.userId, ...(task.assignee?.additionalUserIds || [])].includes(Number(sessionStore.user?.userId))" size="small" @click="router.push({ path: '/daily-records', query: { projectId: task.project.projectId, taskId: task.taskId } })">记录今日产出</el-button>
             <el-tag :type="tagTypeFromTone(taskStatusMeta(task).tone)" size="small" effect="light" round>{{ taskStatusMeta(task).label }}</el-tag>
           </div>
           <p>{{ task.target.targetName }} · {{ task.project.projectName }}</p>
