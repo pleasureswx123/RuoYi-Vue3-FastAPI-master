@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { getAssetRelations, updateAssetRelations, getAssetDetail } from '@/api/shot-grid/assets'
 import { getShotDetail } from '@/api/shot-grid/shots'
 import { useSessionStore } from '@/store/modules/session'
-import { assetStatusMeta, assetTypeMeta } from '../assetPresentation'
+import { assetTaskAssigneeNames, assetStatusMeta, assetTypeMeta } from '../assetPresentation'
 import { tagTypeFromTone } from '@/utils/tag'
 import AssetRelationSelect from './AssetRelationSelect.vue'
 import RelatedDetailDrawer from '@/components/RelatedDetailDrawer.vue'
@@ -133,7 +133,7 @@ defineExpose({ canLeave, reload, dirty })
             <el-alert v-if="asset.loadError" :title="asset.loadError" type="warning" :closable="false"><el-button text @click="reload">重新加载</el-button></el-alert>
             <div v-for="item in asset.items" :key="item.assetItemId" class="related-item">
               <div><strong>{{ item.productionItem || '未命名分项' }}</strong><el-tag size="small" :type="tagTypeFromTone(assetStatusMeta(item.assetStatus).tone)">{{ assetStatusMeta(item.assetStatus).label }}</el-tag><el-tag size="small" :type="availability(item).type">{{ availability(item).label }}</el-tag></div>
-              <el-text size="small">制作人：{{ item.task?.assigneeName || (item.task?.assigneeUserId ? `用户 ${item.task.assigneeUserId}` : '未分配') }}</el-text>
+              <el-text size="small">制作人：{{ assetTaskAssigneeNames(item.task) }}</el-text>
               <template v-if="item.version"><el-text size="small" :type="item.version.versionStatus === 'final' ? 'success' : 'warning'">{{ item.version.versionNumber || `V${String(item.version.versionNo).padStart(3, '0')}` }} · {{ item.version.versionStatus === 'final' ? '已通过成果' : '未通过，仅供参考' }}</el-text><el-button size="small" :disabled="!allowed('shotgrid:version:query')" @click="detail.open(`/versions/${item.version.versionId}`)">查看成果</el-button></template>
               <el-text v-else type="info" size="small">尚未提交成果</el-text>
               <RelatedAssetResult v-if="item.version && item.task?.taskId" :project-id="projectId" :item="item" />

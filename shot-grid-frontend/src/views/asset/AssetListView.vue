@@ -90,7 +90,7 @@ const deleting = ref(false)
 const assigning = ref(false)
 const showBatchAssign = ref(false)
 const batchAssignFormRef = ref(null)
-const batchAssignForm = reactive({ assigneeUserId: '' })
+const batchAssignForm = reactive({ assigneeUserIds: [] })
 const showDetail = ref(false)
 const assetDetailPanel = ref(null)
 async function beforeCloseDetail(done) { if ((await assetDetailPanel.value?.canLeave?.()) !== false) done() }
@@ -156,7 +156,7 @@ const assetFilterRules = {
   keyword: [{ max: 200, message: '搜索关键字不能超过 200 个字符', trigger: 'blur' }]
 }
 const batchAssignRules = {
-  assigneeUserId: [{ required: true, message: '请选择要分配的新制作人', trigger: 'change' }]
+  assigneeUserIds: [{ type: 'array', min: 1, required: true, message: '请选择要分配的新制作人', trigger: 'change' }]
 }
 let projectController = null
 let assetController = null
@@ -702,7 +702,7 @@ function openBatchAssignDialog() {
     batchWorkspace.value.open(selectedAssets.value, [], 'assign')
     return
   }
-  batchAssignForm.assigneeUserId = ''
+  batchAssignForm.assigneeUserIds = []
   batchAssignFormRef.value?.clearValidate()
   showBatchAssign.value = true
 }
@@ -715,16 +715,16 @@ function closeBatchAssignDialog() {
 function resetBatchAssignForm() {
   batchAssignFormRef.value?.resetFields()
   batchAssignFormRef.value?.clearValidate()
-  batchAssignForm.assigneeUserId = ''
+  batchAssignForm.assigneeUserIds = []
 }
 
 async function confirmBatchAssign() {
   if (assigning.value || !selectedAssets.value.length) return
   const isValid = await batchAssignFormRef.value?.validate().catch(() => false)
   if (!isValid) return
-  const assigneeUserId = Number(batchAssignForm.assigneeUserId)
-  const member = creatorMembers.value.find(item => Number(item.userId) === assigneeUserId)
-  if (!member) {
+  const ids = batchAssignForm.assigneeUserIds.map(Number)
+  const selectedMembers = creatorMembers.value.filter(member => ids.includes(Number(member.userId)))
+  if (!ids.length || selectedMembers.length !== ids.length) {
     ElMessage.warning('请先选择要分配的新制作人')
     return
   }
@@ -759,11 +759,11 @@ async function confirmBatchAssign() {
       assetItemId: item.assetItemId,
       taskLockVersion: item.task?.lockVersion ?? null
     }))
-    await batchAssignAssetItemTasks(targetProjectId, assigneeUserId, items)
-    ElMessage.success(`已将 ${targetAssets.length} 个资产的 ${items.length} 个制作分项分配给 ${memberUserName(member)}`)
+    await batchAssignAssetItemTasks(targetProjectId, ids, items)
+    ElMessage.success(`已将 ${targetAssets.length} 个资产的 ${items.length} 个制作分项分配给 ${selectedMembers.map(memberUserName).join('、')}`)
     if (currentProjectId.value === targetProjectId) {
       showBatchAssign.value = false
-      batchAssignForm.assigneeUserId = ''
+      batchAssignForm.assigneeUserIds = []
       selectedAssetIds.value = new Set()
       selectedItems.value = []
       await loadAssets()
@@ -979,7 +979,7 @@ watch(() => projectContext.selectedProjectId, (next, previous) => {
   closeDetailDrawer()
   clearDetailDrawer()
   showBatchAssign.value = false
-  batchAssignForm.assigneeUserId = ''
+  batchAssignForm.assigneeUserIds = []
   selectedAssetIds.value = new Set()
   query.pageNum = 1
   query.assigneeUserId = sessionStore.workspaceFilters.assigneeUserId
@@ -1084,7 +1084,7 @@ onBeforeUnmount(() => {
           </template>
         </AssetTreeTable>
 
-        <div v-else-if="viewMode === 'card'" class="asset-grid" v-loading="assetsLoading"><el-card v-for="asset in assets" :key="asset.assetId" class="asset-card" shadow="hover" tabindex="0" @click="openAsset(asset)" @keydown.enter="openAsset(asset)"><ProtectedAssetThumbnail class="asset-thumb" :thumbnail="resolveAssetThumbnail(asset)" :alt="`${asset.assetName} 缩略图`" /><header><el-tag size="small" effect="plain" round :type="tagTypeFromTone(assetTypeMeta(asset.assetType).tone)">{{ assetTypeMeta(asset.assetType).label }}</el-tag></header><h3>{{ asset.assetName }}</h3><p>{{ asset.description || '暂无资产描述' }}</p><div v-if="itemStatusEntries(asset).length" class="asset-item-status-counts asset-item-status-counts--card"><el-tag v-for="entry in itemStatusEntries(asset)" :key="entry.status" size="small" effect="plain" round :type="tagTypeFromTone(assetStatusMeta(entry.status).tone)">{{ entry.label }} {{ entry.count }}</el-tag></div><footer><span>{{ assetFinalSummary(asset) }}</span><el-button v-if="canOpenAssetReview(asset)" size="small" type="primary" @click.stop="reviewEntry.open(asset)">审核任务</el-button><el-button v-if="canOpenItemStart(asset)" size="small" type="primary" :icon="VideoPlay" @click.stop="openAssetItemStart(asset)">{{ assetStartLabel(asset) }}</el-button></footer><AssetCardItems v-if="hasPermission('shotgrid:asset:query')" :key="`${currentProjectId}:${asset.assetId}:${asset.lockVersion}:${asset.itemCount}:${asset.assetStatus}`" :project-id="currentProjectId" :asset="asset" :filters="appliedItemFilters" @open-item="openAssetEntry" /></el-card></div>
+        <div v-else-if="viewMode === 'card'" class="asset-grid" v-loading="assetsLoading"><el-card v-for="asset in assets" :key="asset.assetId" class="asset-card" shadow="hover" tabindex="0" @click="openAsset(asset)" @keydown.enter="openAsset(asset)"><ProtectedAssetThumbnail class="asset-thumb" :thumbnail="resolveAssetThumbnail(asset)" :alt="`${asset.assetName} 缩略图`" /><header><el-tag size="small" effect="plain" round :type="tagTypeFromTone(assetTypeMeta(asset.assetType).tone)">{{ assetTypeMeta(asset.assetType).label }}</el-tag></header><h3>{{ asset.assetName }}</h3><p>{{ asset.description || '暂无资产描述' }}</p><div v-if="itemStatusEntries(asset).length" class="asset-item-status-counts asset-item-status-counts--card"><el-tag v-for="entry in itemStatusEntries(asset)" :key="entry.status" size="small" effect="plain" round :type="tagTypeFromTone(assetStatusMeta(entry.status).tone)">{{ entry.label }} {{ entry.count }}</el-tag></div><footer><span>{{ assetFinalSummary(asset) }}</span><el-button v-if="canOpenAssetReview(asset)" size="small" type="primary" @click.stop="reviewEntry.open(asset)">审核任务</el-button><el-button v-if="canOpenItemStart(asset)" size="small" type="primary" :icon="VideoPlay" @click.stop="openAssetItemStart(asset)">{{ assetStartLabel(asset) }}</el-button></footer><AssetCardItems :members="members" v-if="hasPermission('shotgrid:asset:query')" :key="`${currentProjectId}:${asset.assetId}:${asset.lockVersion}:${asset.itemCount}:${asset.assetStatus}`" :project-id="currentProjectId" :asset="asset" :filters="appliedItemFilters" @open-item="openAssetEntry" /></el-card></div>
 
         <div v-else class="type-board" v-loading="assetsLoading">
           <el-card v-for="group in groupedAssets" :key="group.type" class="type-board__column" shadow="never">
@@ -1131,7 +1131,7 @@ onBeforeUnmount(() => {
     <AssetRequirementDialog v-if="showRequirements && currentProjectId" :project-id="currentProjectId" :can-resolve="canResolveRequirements" :can-ignore="canIgnoreRequirements" :can-rematch="canRematchRequirements" @close="closeRequirementDialog" @updated="loadProjectContext" />
 
     <el-dialog v-model="showBatchAssign" :title="`${batchAssignLabel}资产制作人`" width="480px" :close-on-click-modal="!assigning" :close-on-press-escape="!assigning" :show-close="!assigning" @closed="resetBatchAssignForm">
-      <el-form ref="batchAssignFormRef" :model="batchAssignForm" :rules="batchAssignRules" class="asset-batch-assign-dialog" size="large" label-position="top" aria-label="资产批量分配表单"><p>将所选 {{ selectedAssets.length }} 个资产的全部活动制作分项分配给同一位制作人；已有任务会执行改派。</p><el-form-item label="制作人" prop="assigneeUserId"><el-select v-model="batchAssignForm.assigneeUserId" class="sg-select" placeholder="请选择制作人" :disabled="assigning"><el-option v-for="member in creatorMembers" :key="member.userId" :label="memberLabel(member)" :value="String(member.userId)" /></el-select></el-form-item></el-form>
+      <el-form ref="batchAssignFormRef" :model="batchAssignForm" :rules="batchAssignRules" class="asset-batch-assign-dialog" size="large" label-position="top" aria-label="资产批量分配表单"><p>将所选 {{ selectedAssets.length }} 个资产的全部活动制作分项分配给所选制作人；已有任务会执行改派。</p><el-form-item label="制作人" prop="assigneeUserIds"><el-select multiple filterable v-model="batchAssignForm.assigneeUserIds" class="sg-select" placeholder="请选择制作人" :disabled="assigning"><el-option v-for="member in creatorMembers" :key="member.userId" :label="memberLabel(member)" :value="String(member.userId)" /></el-select></el-form-item></el-form>
       <template #footer><el-button size="large" :disabled="assigning" @click="closeBatchAssignDialog">取消</el-button><el-button size="large" type="primary" :loading="assigning" @click="confirmBatchAssign">确认{{ batchAssignLabel }}</el-button></template>
     </el-dialog>
     <ProjectDrawer v-if="historyTarget" title="制作履历" :description="historyTarget.title" wide @close="historyTarget = null">

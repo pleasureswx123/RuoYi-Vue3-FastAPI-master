@@ -165,11 +165,11 @@ export function assignAssetItemTask(projectId, assetItemId, data) {
   })
 }
 
-export function batchAssignAssetItemTasks(projectId, assigneeUserId, items) {
+export function batchAssignAssetItemTasks(projectId, assignees, items) {
   return request({
     url: projectUrl(projectId, '/asset-items/batch-assign'),
     method: 'post',
-    data: { assigneeUserId, items },
+    data: Array.isArray(assignees) ? { assigneeUserIds: assignees, items } : { assigneeUserId: assignees, items },
     silentError: true
   })
 }

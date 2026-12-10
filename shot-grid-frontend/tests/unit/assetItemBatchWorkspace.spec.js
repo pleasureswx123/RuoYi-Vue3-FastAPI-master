@@ -120,20 +120,20 @@ describe('资产分项批量工作区', () => {
     await open()
     await choose('assign')
     const selects = wrapper.findAllComponents(ElSelect)
-    selects[2].vm.$emit('update:modelValue', '8')
+    selects[2].vm.$emit('update:modelValue', ['7', '8'])
     button('确认保存').vm.$emit('click', new MouseEvent('click'))
     button('确认保存').vm.$emit('click', new MouseEvent('click'))
     await flushPromises()
     expect(batchAssignAssetItemTasks.mock.calls).toEqual([
-      [6, 7, [{ assetItemId: 11, taskLockVersion: 3 }]],
-      [6, 8, [{ assetItemId: 12, taskLockVersion: 3 }]]
+      [6, [7], [{ assetItemId: 11, taskLockVersion: 3 }]],
+      [6, [7, 8], [{ assetItemId: 12, taskLockVersion: 3 }]]
     ])
   })
   it('第一组失败即停止，保留结果并禁止重复保存', async () => {
     batchAssignAssetItemTasks.mockRejectedValue({ status: 409, message: '任务已变化' })
     await open()
     await choose('assign')
-    wrapper.findAllComponents(ElSelect)[2].vm.$emit('update:modelValue', '8')
+    wrapper.findAllComponents(ElSelect)[2].vm.$emit('update:modelValue', ['7', '8'])
     await click('确认保存')
     expect(batchAssignAssetItemTasks).toHaveBeenCalledTimes(1)
     expect(document.body.textContent).toContain('任务已变化')
@@ -164,7 +164,7 @@ describe('资产分项批量工作区', () => {
     batchAssignAssetItemTasks.mockReturnValueOnce(new Promise(done => { resolve = done }))
     await open()
     await choose('assign')
-    wrapper.findAllComponents(ElSelect)[2].vm.$emit('update:modelValue', '8')
+    wrapper.findAllComponents(ElSelect)[2].vm.$emit('update:modelValue', ['7', '8'])
     await click('确认保存')
     await wrapper.setProps({ projectId: 7, contextKey: '7' })
     resolve({ data: {} })

@@ -304,7 +304,7 @@ describe('资产管理真实列表页', () => {
 
   it('资产表头制作人和周期筛选只展示匹配分项，边界日期包含在内', async () => {
     getAssetItems.mockResolvedValue({ data: [
-      { ...assetItem, productionItem: '边界匹配', task: { assigneeUserId: 7, expectedStartTime: '2026-10-30T09:00:00', expectedEndTime: '2026-11-01T00:00:00' } },
+      { ...assetItem, productionItem: '边界匹配', task: { assigneeUserId: 9, assigneeUserIds: [9, 7], expectedStartTime: '2026-10-30T09:00:00', expectedEndTime: '2026-11-01T00:00:00' } },
       { ...assetItem, assetItemId: 42, productionItem: '其他制作人', task: { assigneeUserId: 9, expectedStartTime: '2026-11-01T09:00:00', expectedEndTime: '2026-11-02T18:00:00' } },
       { ...assetItem, assetItemId: 43, productionItem: '周期之外', task: { assigneeUserId: 7, expectedStartTime: '2026-11-06T09:00:00', expectedEndTime: '2026-11-07T18:00:00' } },
       { ...assetItem, assetItemId: 44, productionItem: '没有周期', task: { assigneeUserId: 7 } }
@@ -2238,18 +2238,18 @@ describe('资产表单统一使用 Element Plus 校验链路', () => {
     })
     const form = wrapper.findComponent(ElForm)
     const confirmButton = form.findAllComponents(ElButton).find(button => buttonLabel(button) === '确认分配')
-    expect(form.props('rules')).toHaveProperty('assigneeUserId')
-    expect(form.findAllComponents(ElFormItem).map(item => item.props('prop'))).toEqual(['assigneeUserId', 'taskDescription'])
+    expect(form.props('rules')).toHaveProperty('assigneeUserIds')
+    expect(form.findAllComponents(ElFormItem).map(item => item.props('prop'))).toEqual(['assigneeUserIds', 'taskDescription'])
 
     await confirmButton.trigger('click')
     await flushPromises()
     expect(assignAssetItemTask).not.toHaveBeenCalled()
 
-    form.props('model').assigneeUserId = '7'
+    form.props('model').assigneeUserIds = ['7']
     await wrapper.vm.$nextTick()
     await confirmButton.trigger('click')
     await flushPromises()
-    expect(assignAssetItemTask).toHaveBeenCalledWith(8, 41, expect.objectContaining({ assigneeUserId: 7, taskLockVersion: null }))
+    expect(assignAssetItemTask).toHaveBeenCalledWith(8, 41, expect.objectContaining({ assigneeUserIds: [7], taskLockVersion: null }))
     wrapper.unmount()
   })
 

@@ -1,6 +1,6 @@
 from typing import Any
 
-from sqlalchemy import and_, asc, case, delete, desc, exists, func, or_, select, update
+from sqlalchemy import and_, any_, asc, case, delete, desc, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from module_admin.entity.do.user_do import SysUser
@@ -15,7 +15,7 @@ from module_shot_grid.entity.do.asset_do import (
 from module_shot_grid.entity.do.final_delivery_do import ShotGridFinalDelivery
 from module_shot_grid.entity.do.project_do import ShotGridProjectMember
 from module_shot_grid.entity.do.storage_do import ShotGridProjectStorage, ShotGridStorageOperation
-from module_shot_grid.entity.do.task_do import ShotGridTask
+from module_shot_grid.entity.do.task_do import ShotGridTask, assigned_to
 from module_shot_grid.entity.do.version_do import (
     ShotGridVersion,
     ShotGridVersionCandidate,
@@ -308,7 +308,7 @@ class ShotGridAssetCrudDao:
                     ShotGridAssetItem.asset_id == ShotGridAsset.asset_id,
                     ShotGridAssetItem.lifecycle_status == 'active',
                     ShotGridAssetItem.del_flag == '0',
-                    *([ShotGridTask.assignee_user_id == query.assignee_user_id] if query.assignee_user_id else []),
+                    *([assigned_to(ShotGridTask, query.assignee_user_id)] if query.assignee_user_id else []),
                     *production_period_conditions(ShotGridTask, query),
                 )
             )
@@ -389,6 +389,12 @@ class ShotGridAssetCrudDao:
                     ShotGridAssetItem.update_time,
                     ShotGridTask.task_id,
                     ShotGridTask.assignee_user_id,
+                    ShotGridTask.additional_assignee_ids,
+                    select(func.jsonb_object_agg(SysUser.user_id, SysUser.user_name))
+                    .where(SysUser.user_id == any_(ShotGridTask.additional_assignee_ids))
+                    .correlate(ShotGridTask)
+                    .scalar_subquery()
+                    .label('additional_assignee_names'),
                     cls._assignee_valid_expression().label('assignee_valid'),
                     SysUser.nick_name.label('assignee_name'),
                     func.upper(SysUser.nick_name).label('producer_code'),
@@ -585,7 +591,12 @@ class ShotGridAssetCrudDao:
             return {}
         rows = (
             await db.execute(
-                select(ShotGridAssetItem.asset_id, ShotGridTask.assignee_user_id)
+                select(
+                    ShotGridAssetItem.asset_id,
+                    func.unnest(
+                        func.array_prepend(ShotGridTask.assignee_user_id, ShotGridTask.additional_assignee_ids)
+                    ).label('user_id'),
+                )
                 .join(
                     ShotGridTask,
                     (ShotGridTask.asset_item_id == ShotGridAssetItem.asset_item_id) & (ShotGridTask.del_flag == '0'),
@@ -597,7 +608,7 @@ class ShotGridAssetCrudDao:
                     ShotGridAssetItem.del_flag == '0',
                 )
                 .distinct()
-                .order_by(ShotGridAssetItem.asset_id, ShotGridTask.assignee_user_id)
+                .order_by(ShotGridAssetItem.asset_id, 'user_id')
             )
         ).all()
         result: dict[int, list[int]] = {}

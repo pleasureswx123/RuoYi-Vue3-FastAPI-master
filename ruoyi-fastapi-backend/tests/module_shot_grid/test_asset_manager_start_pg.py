@@ -140,11 +140,15 @@ async def test_auto_asset_batch_assignment_starts_only_selected_items(pg_session
     user = _user(permissions=['shotgrid:task:assign'])
     async with pg_sessions() as db:
         access = await ShotGridProjectAccessService.resolve_access(db, user, PROJECT_ID)
+        db.add(ShotGridProjectMember(project_id=PROJECT_ID, user_id=OUTSIDER_ID, project_role='creator'))
+        await db.flush()
+        await ShotGridProjectMemberDao.replace_roles(db, PROJECT_ID, OUTSIDER_ID, ['creator'], '测试')
+        await db.commit()
         await ShotGridTaskService.batch_assign_asset_items(
             db,
             PROJECT_ID,
             ShotGridAssetItemTaskBatchAssignModel(
-                assigneeUserId=CREATOR_ID,
+                assigneeUserIds=[CREATOR_ID, OUTSIDER_ID],
                 items=[{'assetItemId': FIRST_ITEM_ID + index, 'taskLockVersion': 0} for index in range(2)],
             ),
             user,
@@ -153,6 +157,13 @@ async def test_auto_asset_batch_assignment_starts_only_selected_items(pg_session
     async with pg_sessions() as db:
         tasks = (await db.scalars(select(ShotGridTask).order_by(ShotGridTask.task_id))).all()
         assert [task.task_status for task in tasks] == ['preparing', 'preparing', 'not_started']
+        assert [task.additional_assignee_ids for task in tasks] == [[OUTSIDER_ID], [OUTSIDER_ID], []]
+        page = await ShotGridAssetCrudService.get_asset_page(
+            db, PROJECT_ID, ShotGridAssetListQueryModel(assigneeUserId=OUTSIDER_ID), user, access
+        )
+        assert page.rows[0].assignee_user_ids == [CREATOR_ID, OUTSIDER_ID]
+        detail = await ShotGridAssetCrudService.get_asset_detail(db, PROJECT_ID, ASSET_ID, user, access)
+        assert detail.items[0].task.assignee_user_ids == [CREATOR_ID, OUTSIDER_ID]
         assert all(task.expected_start_time is None and task.expected_end_time is None for task in tasks)
         assert len((await db.scalars(select(ShotGridStorageOperation))).all()) == 1
 
@@ -1763,6 +1774,23 @@ async def test_asset_relations_pg_migration_and_cross_project_fk(pg_sessions: Se
         access = await ShotGridProjectAccessService.resolve_access(db, user, PROJECT_ID)
         with pytest.raises(ShotGridDomainException):
             await ShotGridAssetCrudService.get_relations(db, PROJECT_ID + 1, ASSET_ID, user, access)
+
+
+async def test_asset_assignees_migration_preserves_existing_assignments(pg_sessions: SessionFactory) -> None:
+    migration = runpy.run_path(str(next((BACKEND / 'alembic/versions').glob('*-20261210_48_*.py'))))
+    async with pg_sessions() as db:
+        connection = await db.connection()
+        await connection.run_sync(lambda conn: _run_relation_migration(conn, migration['downgrade']))
+        await connection.run_sync(lambda conn: _run_relation_migration(conn, migration['upgrade']))
+        task = await db.get(ShotGridTask, FIRST_TASK_ID)
+        assert task.assignee_user_id == CREATOR_ID and not task.additional_assignee_ids
+        task.additional_assignee_ids = [OUTSIDER_ID]
+        await db.commit()
+        connection = await db.connection()
+        with pytest.raises(DBAPIError):
+            await connection.run_sync(lambda conn: _run_relation_migration(conn, migration['downgrade']))
+        await db.rollback()
+        assert (await db.get(ShotGridTask, FIRST_TASK_ID)).additional_assignee_ids == [OUTSIDER_ID]
 
 
 def _run_relation_migration(connection: Any, action: Any) -> None:

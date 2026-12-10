@@ -137,6 +137,7 @@ class ShotGridAssetProductionChanges(ShotGridProductionChanges):
             'requirements',
             'description',
             'remark',
+            'assignee_user_ids',
             'reference_description',
             'reference_file_ids',
             'assignee_user_id',

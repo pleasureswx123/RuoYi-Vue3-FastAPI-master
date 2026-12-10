@@ -41,7 +41,7 @@ class ShotGridTask(ShotGridMutableAuditMixin, Base):
         nullable=False,
         default=list,
         server_default=text("'{}'"),
-        comment='镜头其他同权制作人ID',
+        comment='其他同权制作人ID',
     )
     task_status = Column(String(20), nullable=False, server_default='not_started', comment='任务状态')
     priority = Column(String(10), nullable=False, server_default='normal', comment='任务优先级')
@@ -59,8 +59,7 @@ class ShotGridTask(ShotGridMutableAuditMixin, Base):
 
     __table_args__ = (
         CheckConstraint(
-            "(task_kind = 'shot_video' OR cardinality(additional_assignee_ids) = 0) "
-            'AND array_position(additional_assignee_ids, assignee_user_id) IS NULL '
+            'array_position(additional_assignee_ids, assignee_user_id) IS NULL '
             'AND array_position(additional_assignee_ids, NULL) IS NULL',
             name='ck_sg_task_additional_assignees',
         ).ddl_if(dialect='postgresql'),

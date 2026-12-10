@@ -127,6 +127,21 @@ export function memberUserName(member) {
     || `用户 ${member.userId}`
 }
 
+export function assetTaskAssigneeIds(task) {
+  if (task?.assigneeUserIds?.length) return task.assigneeUserIds
+  return task?.assigneeUserId ? [task.assigneeUserId] : []
+}
+
+export function assetTaskAssigneeNames(task, members = []) {
+  const names = assetTaskAssigneeIds(task).map(id => {
+    const member = members.find(item => Number(item.userId) === Number(id))
+    if (member) return memberUserName(member)
+    if (Number(id) === Number(task.assigneeUserId) && task.assigneeName) return task.assigneeName
+    return task.additionalAssigneeNames?.[id] || `用户 ${id}`
+  })
+  return names.join('、') || '未分配'
+}
+
 export function assetAssigneeSummary(assigneeUserIds, members = []) {
   const ids = [...new Set((Array.isArray(assigneeUserIds) ? assigneeUserIds : [])
     .map(Number)

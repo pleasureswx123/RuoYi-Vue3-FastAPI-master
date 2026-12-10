@@ -1,4 +1,5 @@
 <script setup>
+import { assetTaskAssigneeIds, assetTaskAssigneeNames } from '@/views/asset/assetPresentation'
 import FinalVersionTag from '@/components/version/FinalVersionTag.vue'
 import { assetFinalSummary } from '@/components/version/finalPresentation'
 import { versionSummaryLabel } from '@/components/version/versionPresentation'
@@ -14,7 +15,7 @@ import { tagTypeFromTone } from '@/utils/tag'
 import TableActionButton from '@/components/TableActionButton.vue'
 import ProtectedAssetThumbnail from './ProtectedAssetThumbnail.vue'
 import AssetDescriptionCell from './AssetDescriptionCell.vue'
-import { assetCompletionSummary, assetAssigneeSummary, assetDirectoryStatusMeta, assetErrorState, assetItemStatusEntries, assetItemTimeEntries, assetStatusMeta, assetStatusTagClass, assetTypeMeta, memberUserName, resolveAssetThumbnail } from '../assetPresentation'
+import { assetCompletionSummary, assetAssigneeSummary, assetDirectoryStatusMeta, assetErrorState, assetItemStatusEntries, assetItemTimeEntries, assetStatusMeta, assetStatusTagClass, assetTypeMeta, resolveAssetThumbnail } from '../assetPresentation'
 
 const props = defineProps({
   activeFilters: { type: Object, default: () => ({}) },
@@ -91,7 +92,7 @@ const treeProps = { children: 'children', hasChildren: 'hasChildren', checkStric
 function matchesItemFilters(item) {
   const { assigneeUserId, productionFrom, productionTo } = props.itemFilters
   if (item.lifecycleStatus !== 'active' || props.itemStatus && item.assetStatus !== props.itemStatus) return false
-  if (assigneeUserId && Number(item.task?.assigneeUserId) !== Number(assigneeUserId)) return false
+  if (assigneeUserId && !assetTaskAssigneeIds(item.task).map(Number).includes(Number(assigneeUserId))) return false
   if (productionFrom || productionTo) {
     const start = item.task?.expectedStartTime?.slice(0, 10)
     const end = item.task?.expectedEndTime?.slice(0, 10)
@@ -305,8 +306,7 @@ function retry(row) {
 function assigneeName(row) {
   if (row.rowKind === 'asset') return assetAssigneeSummary(row.assigneeUserIds, props.members)
   if (!row.task) return '未分配'
-  const member = props.members.find(item => Number(item.userId) === Number(row.task.assigneeUserId))
-  return memberUserName(member || { userId: row.task.assigneeUserId, nickName: row.task.assigneeName })
+  return assetTaskAssigneeNames(row.task, props.members)
 }
 
 function statusEntries(row) {

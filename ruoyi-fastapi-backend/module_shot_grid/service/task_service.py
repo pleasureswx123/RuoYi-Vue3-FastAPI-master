@@ -445,6 +445,7 @@ class ShotGridTaskService:
                 )
                 assign_command = ShotGridTaskAssignModel(
                     assigneeUserId=command.assignee_user_id,
+                    assigneeUserIds=command.assignee_user_ids,
                     taskLockVersion=target.task_lock_version,
                 )
                 task_suffix = item.production_item
@@ -475,6 +476,7 @@ class ShotGridTaskService:
                 payload={
                     'projectId': project_id,
                     'assigneeUserId': command.assignee_user_id,
+                    'assigneeUserIds': command.assignee_user_ids or [command.assignee_user_id],
                     'items': [item.model_dump(by_alias=True) for item in command.items],
                 },
                 result={
@@ -758,8 +760,6 @@ class ShotGridTaskService:
                 )
 
         additional_ids = (command.assignee_user_ids or [])[1:]
-        if additional_ids and task_kind != 'shot_video':
-            raise shot_grid_error(422, 'SG_TASK_ASSIGNEE_INVALID', '资产分项仅支持一位制作人')
         await cls._require_assignable_members(db, project_id, [command.assignee_user_id, *additional_ids])
 
         now = cls._now()

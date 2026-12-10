@@ -264,6 +264,8 @@ class ShotGridTaskSummaryModel(ShotGridApiModel):
 
     task_id: int
     assignee_user_id: int
+    assignee_user_ids: list[int] = Field(default_factory=list)
+    additional_assignee_names: dict[str, str] = Field(default_factory=dict)
     assignee_name: str | None = None
     producer_code: str | None = None
     task_status: TaskStatus

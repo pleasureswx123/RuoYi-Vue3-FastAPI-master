@@ -7,7 +7,7 @@ import AssetAssignDialog from './AssetAssignDialog.vue'
 import AssetItemFormDialog from './AssetItemFormDialog.vue'
 import AssetItemDeleteDialog from './AssetItemDeleteDialog.vue'
 import { canAddAssetItem, canAssetItemAction } from '../assetItemActions'
-import { memberUserName } from '../assetPresentation'
+import { assetTaskAssigneeNames } from '../assetPresentation'
 import { useAssetItemStart } from '../useAssetItemStart'
 import TaskStartDialog from '@/views/task/components/TaskStartDialog.vue'
 
@@ -28,7 +28,7 @@ const hasPermission = permission => session.permissions.includes('*:*:*') || ses
 const { startDialog, closeStartDialog, finishStartDialog, failStartDialog, startingOperation, confirmStartItem, invalidateStart } = useAssetItemStart({
   getAsset: () => asset.value, getContextKey: () => props.contextKey, isLoading: () => loading.value,
   hasPermission,
-  assigneeName: task => memberUserName(props.members.find(member => Number(member.userId) === Number(task.assigneeUserId)) || { userId: task.assigneeUserId, nickName: task.assigneeName }),
+  assigneeName: task => assetTaskAssigneeNames(task, props.members),
   refresh: refreshAfterConflict,
   onStarted: operation => emit('changed', operation)
 })

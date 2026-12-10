@@ -18,8 +18,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from module_admin.entity.do.file_do import SysFileInfo, SysFileReference
+from module_shot_grid.dao.project_member_dao import ShotGridProjectMemberDao
 from module_shot_grid.dao.version_submission_dao import ShotGridVersionSubmissionDao as Dao
-from module_shot_grid.entity.do.project_do import ShotGridProject
+from module_shot_grid.entity.do.project_do import ShotGridProject, ShotGridProjectMember
 from module_shot_grid.entity.do.storage_do import ShotGridStorageOperation
 from module_shot_grid.entity.do.task_do import ShotGridTask
 from module_shot_grid.entity.do.version_do import (
@@ -39,6 +40,7 @@ from tests.module_shot_grid.test_asset_manager_start_pg import (
     BACKEND,
     CREATOR_ID,
     FIRST_TASK_ID,
+    OUTSIDER_ID,
     PROJECT_ID,
     SessionFactory,
     _user,
@@ -90,7 +92,7 @@ async def _prepare(sessions: SessionFactory) -> None:
 
 
 async def _submit(
-    sessions: SessionFactory, *, target: int | None = None, task_id: int = FIRST_TASK_ID
+    sessions: SessionFactory, *, target: int | None = None, task_id: int = FIRST_TASK_ID, user_id: int = CREATOR_ID
 ) -> tuple[Any, ShotGridVersionSubmissionCreateModel, str]:
     file_id = str(uuid4())
     async with sessions() as db:
@@ -104,8 +106,8 @@ async def _submit(
                 file_hash='a' * 64,
                 file_size=10,
                 extension='png',
-                owner_user_id=CREATOR_ID,
-                upload_user_id=CREATOR_ID,
+                owner_user_id=user_id,
+                upload_user_id=user_id,
             )
         )
         await db.commit()
@@ -128,7 +130,7 @@ async def _submit(
             task_id,
             command,
             file_id,
-            _user(CREATOR_ID, ['shotgrid:version:add']),
+            _user(user_id, ['shotgrid:version:add']),
             path_adapter=InspectAdapter(),
         )
     return accepted, command, file_id
@@ -394,6 +396,27 @@ async def test_prompt_edit_permissions_conflict_and_immutable_submission(pg_sess
 def mute_realtime_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr('module_shot_grid.service.version_submission_service.publish_version_changed', AsyncMock())
     monkeypatch.setattr('module_shot_grid.service.review_service.publish_version_changed', AsyncMock())
+
+
+async def test_asset_coauthors_submit_under_their_own_identity(pg_sessions: SessionFactory) -> None:
+    await _prepare(pg_sessions)
+    async with pg_sessions() as db:
+        db.add(ShotGridProjectMember(project_id=PROJECT_ID, user_id=OUTSIDER_ID, project_role='creator'))
+        await db.flush()
+        await ShotGridProjectMemberDao.replace_roles(db, PROJECT_ID, OUTSIDER_ID, ['creator'], '测试')
+        await db.commit()
+    with pytest.raises(ShotGridDomainException):
+        await _submit(pg_sessions, user_id=OUTSIDER_ID)
+    async with pg_sessions() as db:
+        task = await db.get(ShotGridTask, FIRST_TASK_ID)
+        task.additional_assignee_ids = [OUTSIDER_ID]
+        await db.commit()
+    for number, creator in enumerate((OUTSIDER_ID, CREATOR_ID), 1):
+        result, _, _ = await _submit(pg_sessions, user_id=creator)
+        version_id, _ = await _publish(pg_sessions, result.submission_id)
+        async with pg_sessions() as db:
+            version = await db.get(ShotGridVersion, version_id)
+            assert (version.version_no, version.submitted_by) == (number, creator)
 
 
 async def test_two_asset_items_have_independent_named_version_folders(pg_sessions: SessionFactory) -> None:

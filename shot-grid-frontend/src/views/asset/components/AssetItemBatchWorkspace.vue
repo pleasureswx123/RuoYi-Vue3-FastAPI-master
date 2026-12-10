@@ -1,4 +1,5 @@
 <script setup>
+import { assetTaskAssigneeIds, assetTaskAssigneeNames } from '@/views/asset/assetPresentation'
 import { myProjectRoles } from '@/views/project/projectPresentation'
 import { createIdempotencyState } from '@/utils/idempotency'
 import { versionSummaryLabel } from '@/components/version/versionPresentation'
@@ -41,7 +42,7 @@ const feedbackOpen = ref(false)
 const details = ref(null)
 const adjustment = ref(null)
 const append = ref(null)
-const form = reactive({ commonAssignee: '', commonRange: [], reason: '', rows: [] })
+const form = reactive({ commonAssignee: [], commonRange: [], reason: '', rows: [] })
 let generation = 0
 let disposed = false
 let controller
@@ -181,19 +182,19 @@ function begin(action) {
     append.value = { ...context, targets: selected.value.map(row => ({ versionId: row.latestVersion.versionId, label: `${row.displayLabel} · ${versionSummaryLabel(row.latestVersion)}` })) }
     return
   }
-  form.commonAssignee = ''; form.commonRange = []; form.reason = ''
-  form.rows = selected.value.map(row => ({ ...row, assigneeUserId: row.task?.assigneeUserId ? String(row.task.assigneeUserId) : '', range: row.task?.expectedStartTime && row.task?.expectedEndTime ? [row.task.expectedStartTime, row.task.expectedEndTime] : [], result: '', key: createIdempotencyState(`asset-batch:${row.task?.taskId}`).forPayload({ taskId: row.task?.taskId }) }))
+  form.commonAssignee = []; form.commonRange = []; form.reason = ''
+  form.rows = selected.value.map(row => ({ ...row, assigneeUserIds: assetTaskAssigneeIds(row.task).map(String), range: row.task?.expectedStartTime && row.task?.expectedEndTime ? [row.task.expectedStartTime, row.task.expectedEndTime] : [], result: '', key: createIdempotencyState(`asset-batch:${row.task?.taskId}`).forPayload({ taskId: row.task?.taskId }) }))
   mode.value = action
 }
 function applyCommon() {
   if (blocked.value) return
   for (const row of form.rows) {
-    if (mode.value === 'assign' && form.commonAssignee) row.assigneeUserId = form.commonAssignee
+    if (mode.value === 'assign' && form.commonAssignee.length) row.assigneeUserIds = [...form.commonAssignee]
     if (mode.value === 'schedule' && form.commonRange.length === 2) row.range = [...form.commonRange]
   }
   formRef.value?.clearValidate()
 }
-const memberRules = [{ validator: (_rule, value, done) => done(members.value.some(member => Number(member.userId) === Number(value)) ? undefined : new Error('请选择有效制作人')) }]
+const memberRules = [{ validator: (_rule, value, done) => done(value?.length && value.every(id => members.value.some(member => Number(member.userId) === Number(id))) ? undefined : new Error('请选择有效制作人')) }]
 const rangeRules = [{ validator: (_rule, value, done) => done(Array.isArray(value) && value.length === 2 && value.every(item => item && Number.isFinite(new Date(item).getTime())) && new Date(value[1]) > new Date(value[0]) ? undefined : new Error('请选择完整且结束晚于开始的时间')) }]
 async function submit() {
   if (blocked.value || !mode.value || !form.rows.length) return
@@ -209,14 +210,14 @@ async function submit() {
     if (mode.value === 'assign') {
       const groups = new Map()
       for (const row of form.rows) {
-        const id = Number(row.assigneeUserId)
+        const id = row.assigneeUserIds.map(Number).sort((a, b) => a - b).join(',')
         groups.set(id, [...(groups.get(id) || []), row])
       }
-      for (const [id, targets] of groups) {
+      for (const targets of groups.values()) {
         if (!current(token)) return
         if (!targets.every(row => eligible(row, 'assign'))) throw { status: 403, message: '当前分配权限已变化' }
         targets.forEach(row => { row.result = '正在保存' })
-        await batchAssignAssetItemTasks(props.projectId, id, targets.map(row => ({ assetItemId: row.assetItemId, taskLockVersion: row.task?.lockVersion ?? null })))
+        await batchAssignAssetItemTasks(props.projectId, targets[0].assigneeUserIds.map(Number), targets.map(row => ({ assetItemId: row.assetItemId, taskLockVersion: row.task?.lockVersion ?? null })))
         if (!current(token)) return
         targets.forEach(row => { row.result = '已保存' })
       }
@@ -276,7 +277,7 @@ defineExpose({ open })
       <el-table class="batch-table" key="selection" ref="tableRef" v-loading="loading" :data="displayRows" row-key="assetItemId" max-height="520" @selection-change="selected = $event">
         <el-table-column :key="`selection:${blocked}:${childOpen}:${entryAction}`" type="selection" width="48" :selectable="canSelect" reserve-selection />
         <el-table-column label="制作分项 / 所属资产" min-width="220"><template #default="{ row }"><div class="item-name"><el-text tag="strong">{{ row.productionItem || '未命名分项' }}</el-text><el-text size="small" type="info">{{ row.asset.assetName }}</el-text></div></template></el-table-column>
-        <el-table-column label="制作人" width="110"><template #default="{ row }">{{ members.find(member => Number(member.userId) === Number(row.task?.assigneeUserId))?.userName || row.task?.assigneeName || '未分配' }}</template></el-table-column>
+        <el-table-column label="制作人" width="110"><template #default="{ row }">{{ assetTaskAssigneeNames(row.task, members) }}</template></el-table-column>
         <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="tagTypeFromTone(assetStatusMeta(row.assetStatus).tone)">{{ assetStatusMeta(row.assetStatus).label }}</el-tag></template></el-table-column>
         <el-table-column label="计划时间" min-width="170"><template #default="{ row }"><div class="item-name"><span>{{ row.task?.expectedStartTime ? formatTaskDateTime(row.task.expectedStartTime) : '未排期' }}</span><span v-if="row.task?.expectedEndTime">{{ formatTaskDateTime(row.task.expectedEndTime) }}</span></div></template></el-table-column>
         <el-table-column v-if="showUnavailable && entryAction" label="操作说明" min-width="175"><template #default="{ row }"><el-text :type="eligible(row, entryAction) ? 'success' : 'info'" size="small">{{ unavailableReason(row) || '可操作' }}</el-text></template></el-table-column>
@@ -288,14 +289,14 @@ defineExpose({ open })
       <el-alert title="可统一填写后应用，也可逐项调整；确认保存后生效。" type="info" :closable="false" />
       <div class="batch-actions">
         <el-form-item v-if="mode === 'assign'" class="batch-actions__assignee" label="统一制作人（选填）" prop="commonAssignee">
-          <el-select filterable v-model="form.commonAssignee" placeholder="选择制作人"><el-option v-for="member in members" :key="member.userId" :value="String(member.userId)" :label="memberLabel(member)" /></el-select>
+          <el-select multiple filterable v-model="form.commonAssignee" placeholder="选择制作人"><el-option v-for="member in members" :key="member.userId" :value="String(member.userId)" :label="memberLabel(member)" /></el-select>
         </el-form-item>
         <el-form-item v-else class="batch-actions__schedule" label="统一计划时间（选填）" prop="commonRange">
           <ScheduleDateRangePicker v-model="form.commonRange" type="datetimerange" value-format="YYYY-MM-DDTHH:mm:ss" />
         </el-form-item>
         <el-button class="batch-actions__apply" type="primary" plain :disabled="blocked" @click="applyCommon">应用到所选分项</el-button>
       </div>
-      <el-table class="batch-table" :key="mode" :data="form.rows" row-key="assetItemId" max-height="500"><el-table-column prop="displayLabel" label="资产 / 制作分项" min-width="200" /><el-table-column :label="mode === 'assign' ? '制作人' : '计划起止时间'" min-width="380"><template #default="{ row, $index }"><el-form-item v-if="mode === 'assign'" :prop="`rows.${$index}.assigneeUserId`" :rules="memberRules" ><el-select filterable v-model="row.assigneeUserId" style="width: 100%"><el-option v-for="member in members" :key="member.userId" :value="String(member.userId)" :label="memberLabel(member)" /></el-select></el-form-item><el-form-item v-else :prop="`rows.${$index}.range`" :rules="rangeRules"><ScheduleDateRangePicker v-model="row.range" type="datetimerange" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item></template></el-table-column><el-table-column prop="result" label="保存结果" min-width="200" /></el-table>
+      <el-table class="batch-table" :key="mode" :data="form.rows" row-key="assetItemId" max-height="500"><el-table-column prop="displayLabel" label="资产 / 制作分项" min-width="200" /><el-table-column :label="mode === 'assign' ? '制作人' : '计划起止时间'" min-width="380"><template #default="{ row, $index }"><el-form-item v-if="mode === 'assign'" :prop="`rows.${$index}.assigneeUserIds`" :rules="memberRules" ><el-select multiple filterable v-model="row.assigneeUserIds" style="width: 100%"><el-option v-for="member in members" :key="member.userId" :value="String(member.userId)" :label="memberLabel(member)" /></el-select></el-form-item><el-form-item v-else :prop="`rows.${$index}.range`" :rules="rangeRules"><ScheduleDateRangePicker v-model="row.range" type="datetimerange" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item></template></el-table-column><el-table-column prop="result" label="保存结果" min-width="200" /></el-table>
       <el-form-item v-if="mode === 'schedule'" label="排期原因（选填）" prop="reason" :rules="[{ max: 500, message: '最多 500 字' }]"><el-input v-model="form.reason" maxlength="500" /></el-form-item>
     </el-form>
     <template #footer><div class="workspace-footer"><div><el-text>已选 {{ mode ? form.rows.length : selected.length }} 个分项</el-text><el-text v-if="selected.length > 100" type="danger" size="small">每次最多操作 100 个分项</el-text><el-text v-else type="info" size="small">{{ attempted ? '请核对逐项保存结果' : '仅处理所选分项' }}</el-text></div><div class="workspace-footer__buttons"><el-button :disabled="busy || childOpen" @click="close">{{ attempted ? '完成' : '取消' }}</el-button><el-button v-if="mode && !attempted" :disabled="busy" @click="backToSelection">返回选择</el-button><el-button v-if="!mode" type="primary" :disabled="!entryAction || !available(entryAction)" @click="begin(entryAction)">{{ activeAction ? `下一步：${activeAction.next}` : '请选择操作' }}</el-button><el-button v-else-if="!attempted" type="primary" :disabled="blocked || !form.rows.length" :loading="busy" @click="submit">确认保存 {{ form.rows.length }} 个分项</el-button></div></div></template>

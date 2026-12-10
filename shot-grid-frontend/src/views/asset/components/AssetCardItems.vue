@@ -1,4 +1,5 @@
 <script setup>
+import { assetTaskAssigneeIds, assetTaskAssigneeNames } from '@/views/asset/assetPresentation'
 import FinalVersionTag from '@/components/version/FinalVersionTag.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { getAssetItems } from '@/api/shot-grid/assets'
@@ -8,6 +9,7 @@ import { tagTypeFromTone } from '@/utils/tag'
 const props = defineProps({
   projectId: { type: Number, required: true },
   asset: { type: Object, required: true },
+  members: { type: Array, default: () => [] },
   filters: { type: Object, default: () => ({}) }
 })
 const emit = defineEmits(['open-item'])
@@ -21,7 +23,7 @@ const visibleRows = computed(() => rows.value.filter(item => {
   if (item.lifecycleStatus !== 'active') return false
   const { assetStatus, assigneeUserId, productionFrom, productionTo } = props.filters
   if (assetStatus && item.assetStatus !== assetStatus) return false
-  if (assigneeUserId && Number(item.task?.assigneeUserId) !== Number(assigneeUserId)) return false
+  if (assigneeUserId && !assetTaskAssigneeIds(item.task).map(Number).includes(Number(assigneeUserId))) return false
   if (productionFrom || productionTo) {
     const start = item.task?.expectedStartTime?.slice(0, 10)
     const end = item.task?.expectedEndTime?.slice(0, 10)
@@ -65,7 +67,7 @@ onBeforeUnmount(() => controller?.abort())
         <el-text v-if="!visibleRows.length" size="small" type="info">当前筛选没有匹配分项</el-text>
         <div v-for="item in visibleRows" :key="item.assetItemId" class="asset-card-items__row">
           <el-button link type="primary" @click="emit('open-item', item)">{{ item.productionItem }}</el-button>
-          <FinalVersionTag :row="item" /><small>{{ item.task?.assigneeName || (item.task?.assigneeUserId ? `制作人 ${item.task.assigneeUserId}` : '未分配') }}</small>
+          <FinalVersionTag :row="item" /><small>{{ assetTaskAssigneeNames(item.task, members) }}</small>
           <el-tag size="small" :type="tagTypeFromTone(assetStatusMeta(item.assetStatus).tone)">{{ assetStatusMeta(item.assetStatus).label }}</el-tag>
         </div>
       </template>

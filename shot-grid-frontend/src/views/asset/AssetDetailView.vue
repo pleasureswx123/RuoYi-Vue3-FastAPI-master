@@ -31,7 +31,7 @@ import AssetDescriptionCell from '@/views/asset/components/AssetDescriptionCell.
 import AssetItemFormDialog from '@/views/asset/components/AssetItemFormDialog.vue'
 import AssetItemDeleteDialog from '@/views/asset/components/AssetItemDeleteDialog.vue'
 import ProtectedAssetThumbnail from '@/views/asset/components/ProtectedAssetThumbnail.vue'
-import { assetCompletionSummary, assetDirectoryStatusMeta, assetErrorState, assetItemStatusEntries, assetStatusMeta, assetTypeMeta, formatAssetDateTime, memberUserName } from '@/views/asset/assetPresentation'
+import { assetCompletionSummary, assetDirectoryStatusMeta, assetErrorState, assetItemStatusEntries, assetStatusMeta, assetTypeMeta, formatAssetDateTime, assetTaskAssigneeNames } from '@/views/asset/assetPresentation'
 import { taskPriorityMeta, taskStatusMeta, taskVersionStatusMeta } from '@/views/task/taskPresentation'
 
 const reopenEntry = ref(null)
@@ -81,8 +81,7 @@ watch([() => props.targetAssetItemId, loading], async () => {
 
 function taskAssigneeName(task) {
   if (!task) return '未分配'
-  const member = members.value.find(item => Number(item.userId) === Number(task.assigneeUserId))
-  return memberUserName(member || { userId: task.assigneeUserId, nickName: task.assigneeName })
+  return assetTaskAssigneeNames(task, members.value)
 }
 let controller = null
 let disposed = false

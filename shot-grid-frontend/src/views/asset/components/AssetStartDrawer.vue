@@ -4,7 +4,7 @@ import { getAssetDetail } from '@/api/shot-grid/assets'
 import { startTask } from '@/api/shot-grid/tasks'
 import { useSessionStore } from '@/store/modules/session'
 import { canAssetItemAction } from '../assetItemActions'
-import { memberUserName } from '../assetPresentation'
+import { assetTaskAssigneeNames } from '../assetPresentation'
 import { formatTaskDateTime } from '@/views/task/taskPresentation'
 import ProjectDrawer from '@/views/project/components/ProjectDrawer.vue'
 const props = defineProps({ projectId: Number, contextKey: String, members: { type: Array, default: () => [] } })
@@ -20,7 +20,7 @@ const eligibleRows = computed(() => (asset.value?.items || []).filter(eligible))
 const displayRows = computed(() => showUnavailable.value ? asset.value?.items || [] : eligibleRows.value)
 const single = computed(() => eligibleRows.value.length === 1)
 const rules = { confirmed: [{ validator: (_r, value, done) => done(value ? undefined : new Error('请确认制作条件齐备')) }] }
-const name = row => memberUserName(props.members.find(member => Number(member.userId) === Number(row.task?.assigneeUserId)) || { nickName: row.task?.assigneeName, userId: row.task?.assigneeUserId })
+const name = row => assetTaskAssigneeNames(row.task, props.members)
 function reason(row) {
   if (!row.task) return '需先分配制作人'
   if (row.task.taskStatus !== 'not_started') return '当前状态不可开工'

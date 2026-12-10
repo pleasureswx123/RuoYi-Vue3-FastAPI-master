@@ -184,12 +184,11 @@ class ShotGridAssetItemTaskBatchAssignItemModel(ShotGridApiModel):
     task_lock_version: int | None = Field(default=None, ge=0)
 
 
-class ShotGridAssetItemTaskBatchAssignModel(ShotGridApiModel):
+class ShotGridAssetItemTaskBatchAssignModel(ShotGridAssignedUsersModel):
     """批量创建或改派资产制作分项任务；整个请求在同一事务内完成。"""
 
     model_config = ConfigDict(extra='forbid')
 
-    assignee_user_id: int = Field(gt=0, le=SQL_BIGINT_MAX)
     items: list[ShotGridAssetItemTaskBatchAssignItemModel] = Field(min_length=1, max_length=200)
 
     @model_validator(mode='after')

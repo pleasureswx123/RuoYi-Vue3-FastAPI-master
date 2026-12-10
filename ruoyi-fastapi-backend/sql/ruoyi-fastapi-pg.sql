@@ -3309,7 +3309,7 @@ CREATE TABLE IF NOT EXISTS sg_feedback_message (
 CREATE INDEX IF NOT EXISTS ix_sg_feedback_message_recipient ON sg_feedback_message(recipient_id, message_id);
 
 delete from alembic_version;
-insert into alembic_version(version_num) values ('20261210_47');
+insert into alembic_version(version_num) values ('20261210_48');
 
 
 CREATE OR REPLACE FUNCTION "find_in_set"(int8, varchar)
@@ -3602,6 +3602,5 @@ ON CONFLICT DO NOTHING;
 
 ALTER TABLE sg_task ADD COLUMN IF NOT EXISTS additional_assignee_ids bigint[] NOT NULL DEFAULT '{}';
 ALTER TABLE sg_task ADD CONSTRAINT ck_sg_task_additional_assignees CHECK
-  ((task_kind = 'shot_video' OR cardinality(additional_assignee_ids) = 0)
-   AND array_position(additional_assignee_ids, assignee_user_id) IS NULL
+  (array_position(additional_assignee_ids, assignee_user_id) IS NULL
    AND array_position(additional_assignee_ids, NULL) IS NULL);

@@ -908,9 +908,10 @@ class ShotGridAssetCrudService:
         usage_count = await ShotGridAssetCrudDao.get_usage_shot_count(db, asset.project_id, asset.asset_id)
         assignees = sorted(
             {
-                item.task.assignee_user_id
+                user_id
                 for item in items
                 if item.task is not None and item.lifecycle_status == 'active'
+                for user_id in item.task.assignee_user_ids
             }
         )
         active_statuses = [item.asset_status for item in items if item.lifecycle_status == 'active']
@@ -1010,6 +1011,8 @@ class ShotGridAssetCrudService:
                 task = ShotGridTaskSummaryModel(
                     taskId=task_id,
                     assigneeUserId=row['assignee_user_id'],
+                    assigneeUserIds=[row['assignee_user_id'], *(row.get('additional_assignee_ids') or [])],
+                    additionalAssigneeNames=row.get('additional_assignee_names') or {},
                     assigneeName=row['assignee_name'],
                     producerCode=row['producer_code'],
                     taskStatus=row['task_status'],
@@ -1064,6 +1067,7 @@ class ShotGridAssetCrudService:
                         has_uncommitted_submission=bool(row.get('has_uncommitted_submission')),
                         assignee_valid=bool(row.get('assignee_valid')),
                         assignee_user_id=row.get('assignee_user_id'),
+                        additional_assignee_ids=row.get('additional_assignee_ids') or [],
                         has_schedule=bool(task and task.expected_start_time and task.expected_end_time),
                     ),
                     lockVersion=row['lock_version'],
@@ -1239,6 +1243,7 @@ class ShotGridAssetCrudService:
         assignee_valid: bool = False,
         has_schedule: bool = False,
         assignee_user_id: int | None = None,
+        additional_assignee_ids: list[int] | None = None,
     ) -> list[str]:
         actions: list[str] = []
         user = current_user.user
@@ -1248,8 +1253,9 @@ class ShotGridAssetCrudService:
             and access.project_id == project_id
             and access.user_id == user.user_id
             and access.has_role('creator')
-            and assignee_user_id == user.user_id
-            and assignee_valid
+            and (
+                (assignee_user_id == user.user_id and assignee_valid) or user.user_id in (additional_assignee_ids or [])
+            )
             and project_status not in {'completed', 'archived'}
             and storage_status == 'ready'
             and asset_lifecycle_status == 'active'
