@@ -1,5 +1,5 @@
 import { mount, flushPromises } from '@vue/test-utils'
-import { ElButton, ElCheckboxGroup, ElCollapse, ElInput } from 'element-plus'
+import { ElButton, ElCheckboxGroup, ElCollapse, ElInput, ElSelect } from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adjustAssetProduction, getAssetDetail } from '@/api/shot-grid/assets'
 import { getTaskDetail } from '@/api/shot-grid/tasks'
@@ -13,10 +13,10 @@ const item = { projectId: 6, assetId: 10, assetItemId: 11, lockVersion: 3, descr
 let wrapper
 let current
 const button = label => wrapper.findAllComponents(ElButton).find(node => node.text() === label)
-async function open() {
-  wrapper = mount(AssetProductionAdjustmentDialog, { attachTo: document.body, props: { context: {
+async function open(extraPermissions = []) {
+  wrapper = mount(AssetProductionAdjustmentDialog, { attachTo: document.body, props: { members: [1, 2, 3].map(userId => ({ userId, producerCode: String(userId) })), context: {
     projectId: 6, targets: [{ ...item, asset, displayLabel: '房间 · 主视角' }],
-    permissions: ['shotgrid:task:edit', 'shotgrid:task:query', 'shotgrid:asset:edit'], validateContext: () => current
+    permissions: ['shotgrid:task:edit', 'shotgrid:task:query', 'shotgrid:asset:edit', ...extraPermissions], validateContext: () => current
   } } })
   await flushPromises()
 }
@@ -29,6 +29,22 @@ beforeEach(() => {
 })
 afterEach(() => wrapper?.unmount())
 describe('资产制作要求受控调整', () => {
+  it('制作中回显全部制作人，禁止清空，保存增减后的完整名单', async () => {
+    getAssetDetail.mockResolvedValue({ data: { ...asset, items: [{ ...item, task: { ...item.task, assigneeUserIds: [1, 2] } }] } })
+    await open(['shotgrid:task:assign'])
+    const select = wrapper.findAllComponents(ElSelect).find(node => node.props('multiple'))
+    expect(select.props('modelValue')).toEqual([1, 2])
+    select.vm.$emit('update:modelValue', [])
+    await flushPromises()
+    await button('保存修改').trigger('click')
+    await flushPromises()
+    expect(adjustAssetProduction).not.toHaveBeenCalled()
+    select.vm.$emit('update:modelValue', [2, 3])
+    await flushPromises()
+    await button('保存修改').trigger('click')
+    await flushPromises()
+    expect(adjustAssetProduction.mock.calls[0][1].items[0].changes).toEqual({ assigneeUserIds: [2, 3] })
+  })
   it('单项直接填写，仅保存变更字段并携带三份锁', async () => {
     await open()
     wrapper.getComponent(ElCollapse).vm.$emit('update:modelValue', ['more'])

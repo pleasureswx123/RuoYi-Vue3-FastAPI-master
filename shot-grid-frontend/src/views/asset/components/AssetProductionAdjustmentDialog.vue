@@ -7,7 +7,9 @@ import ProjectDrawer from '@/views/project/components/ProjectDrawer.vue'
 import ReviewReferenceInput from '@/components/review/ReviewReferenceInput.vue'
 import { useReviewReferenceAttachments } from '@/composables/useReviewReferenceAttachments'
 
-const props = defineProps({ context: { type: Object, required: true } })
+import { assetTaskAssigneeIds, memberLabel } from '@/views/asset/assetPresentation'
+
+const props = defineProps({ context: { type: Object, required: true }, members: { type: Array, default: () => [] } })
 const emit = defineEmits(['close'])
 const context = props.context
 const single = context.targets.length === 1
@@ -20,7 +22,15 @@ const error = ref('')
 const step = ref(0)
 const formRef = ref(null)
 const form = reactive({ keys: [], mode: 'common', common: {}, individual: {}, reason: '', referenceDescription: '' })
+const memberOptions = computed(() => props.members.filter(member => member.producerCode))
+const memberRules = [{ validator: (_rule, ids, done) => {
+  if (!form.keys.includes('assigneeUserIds')) return done()
+  const valid = ids?.length && ids.every(id => memberOptions.value.some(member => Number(member.userId) === id))
+  done(valid ? undefined : new Error('请至少选择一位有效项目制作人'))
+} }]
 const fields = [
+  ...(context.targets.every(row => row.task?.taskStatus === 'in_progress')
+    ? [{ key: 'assigneeUserIds', label: '制作人', permission: 'shotgrid:task:assign' }] : []),
   { key: 'requirements', label: '任务制作要求', max: 10000, permission: 'shotgrid:task:edit' },
   { key: 'priority', label: '优先级', permission: 'shotgrid:task:edit' },
   { key: 'description', label: '分项补充要求', permission: 'shotgrid:asset:edit' },
@@ -56,7 +66,7 @@ onMounted(async () => {
       const { data: task } = await getTaskDetail(item.task.taskId, { signal: controller.signal })
       if (!current()) return
       if (task.lockVersion !== item.task.lockVersion) throw new Error('任务版本已变化，请关闭刷新')
-      const before = { requirements: task.requirements || '', priority: task.priority, description: item.description || '', remark: item.remark || '' }
+      const before = { assigneeUserIds: assetTaskAssigneeIds(item.task).map(Number), requirements: task.requirements || '', priority: task.priority, description: item.description || '', remark: item.remark || '' }
       rows.value.push({ ...target, before, referenceDescription: task.referenceDescription || '', referenceFiles: task.referenceFiles || [] })
       form.individual[target.assetItemId] = { ...before }
     }
@@ -69,6 +79,13 @@ function singleKeys() {
   return fields.filter(field => field.key === 'references'
     ? form.referenceDescription.trim() || referenceAttachments.value.length
     : String(form.common[field.key] ?? '').trim() !== String(rows.value[0].before[field.key] ?? '').trim()).map(field => field.key)
+}
+function displayValue(key, value) {
+  if (key !== 'assigneeUserIds') return value
+  return value.map(id => {
+    const member = props.members.find(member => Number(member.userId) === id)
+    return member ? memberLabel(member) : `用户 ${id}`
+  }).join('、')
 }
 async function saveSingle() {
   if (disabled.value || validating.value) return
@@ -102,7 +119,7 @@ async function save() {
     if (!current()) return
     const items = rows.value.map(row => {
       const values = valuesFor(row)
-      const changes = Object.fromEntries(form.keys.filter(key => key !== 'references').map(key => [key, String(values[key] ?? '').trim() || null]))
+      const changes = Object.fromEntries(form.keys.filter(key => key !== 'references').map(key => [key, key === 'assigneeUserIds' ? values[key] : String(values[key] ?? '').trim() || null]))
       if (form.keys.includes('references')) {
         if (form.referenceDescription.trim()) changes.referenceDescription = form.referenceDescription.trim()
         if (ids.length) changes.referenceFileIds = ids
@@ -124,11 +141,12 @@ async function save() {
 </script>
 
 <template>
-  <ProjectDrawer :title="single ? '制作要求与参考资料' : '批量制作要求与参考资料'" :description="single ? context.targets[0].displayLabel : `已选 ${context.targets.length} 个分项`" wide :busy="saving" :close-guard="confirmClose" @close="emit('close')">
+  <ProjectDrawer :title="single ? '编辑制作任务' : '批量编辑制作任务'" :description="single ? context.targets[0].displayLabel : `已选 ${context.targets.length} 个分项`" wide :busy="saving" :close-guard="confirmClose" @close="emit('close')">
     <el-skeleton v-if="loading" :rows="5" animated />
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-form v-if="!loading && !error" ref="formRef" :model="form" :rules="rules" :disabled="disabled" label-position="top" class="asset-adjust-form">
       <template v-if="single">
+        <el-form-item v-if="fields.some(field => field.key === 'assigneeUserIds')" label="制作人" prop="common.assigneeUserIds" :rules="memberRules"><el-select v-model="form.common.assigneeUserIds" multiple filterable placeholder="选择制作人"><el-option v-for="member in memberOptions" :key="member.userId" :value="Number(member.userId)" :label="memberLabel(member)" /></el-select></el-form-item>
         <el-form-item v-if="fields.some(field => field.key === 'requirements')" label="制作要求" prop="common.requirements" :rules="[{ max: 10000, message: '最多 10000 字' }]"><el-input v-model="form.common.requirements" type="textarea" :rows="5" maxlength="10000" show-word-limit /></el-form-item>
         <template v-if="fields.some(field => field.key === 'references')">
           <el-text tag="strong">参考资料</el-text>
@@ -138,7 +156,7 @@ async function save() {
         </template>
         <el-collapse v-model="moreSettings"><el-collapse-item title="更多信息" name="more">
           <el-alert title="分项补充要求和备注与“编辑分项信息”共用同一份内容，修改后会同步显示。" type="info" :closable="false" />
-          <el-form-item v-for="field in fields.filter(field => ['priority', 'description', 'remark'].includes(field.key))" :key="field.key" :label="field.label" :prop="`common.${field.key}`" :rules="field.max ? [{ max: field.max, message: `最多 ${field.max} 字` }] : []">
+          <el-form-item v-for="field in fields.filter(field => ['priority', 'description', 'remark'].includes(field.key))" :key="field.key" :label="field.label" :prop="`common.${field.key}`" :rules="field.key === 'assigneeUserIds' ? memberRules : field.max ? [{ max: field.max, message: `最多 ${field.max} 字` }] : []">
             <el-select v-if="field.key === 'priority'" v-model="form.common.priority"><el-option v-for="(label, value) in { low: '低', normal: '普通', high: '高', urgent: '紧急' }" :key="value" :value="value" :label="label" /></el-select>
             <el-input v-else v-model="form.common[field.key]" type="textarea" :rows="3" :maxlength="field.max" show-word-limit />
           </el-form-item>
@@ -152,8 +170,9 @@ async function save() {
         <el-card v-for="row in form.mode === 'common' ? rows.slice(0, 1) : rows" :key="row.assetItemId" shadow="never">
           <template #header>{{ form.mode === 'common' ? '应用于全部所选分项' : row.displayLabel }}</template>
           <template v-for="field in fields.filter(field => field.key !== 'references' && form.keys.includes(field.key))" :key="field.key">
-            <el-form-item :label="field.label" :prop="form.mode === 'common' ? `common.${field.key}` : `individual.${row.assetItemId}.${field.key}`" :rules="field.max ? [{ max: field.max, message: `最多 ${field.max} 字` }] : []">
-              <el-select v-if="field.key === 'priority'" v-model="valuesFor(row)[field.key]"><el-option v-for="(label, value) in { low: '低', normal: '普通', high: '高', urgent: '紧急' }" :key="value" :value="value" :label="label" /></el-select>
+            <el-form-item :label="field.label" :prop="form.mode === 'common' ? `common.${field.key}` : `individual.${row.assetItemId}.${field.key}`" :rules="field.key === 'assigneeUserIds' ? memberRules : field.max ? [{ max: field.max, message: `最多 ${field.max} 字` }] : []">
+              <el-select v-if="field.key === 'assigneeUserIds'" v-model="valuesFor(row)[field.key]" multiple filterable placeholder="选择制作人"><el-option v-for="member in memberOptions" :key="member.userId" :value="Number(member.userId)" :label="memberLabel(member)" /></el-select>
+              <el-select v-else-if="field.key === 'priority'" v-model="valuesFor(row)[field.key]"><el-option v-for="(label, value) in { low: '低', normal: '普通', high: '高', urgent: '紧急' }" :key="value" :value="value" :label="label" /></el-select>
               <el-input v-else v-model="valuesFor(row)[field.key]" type="textarea" :rows="3" :maxlength="field.max" show-word-limit />
             </el-form-item>
           </template>
@@ -163,7 +182,7 @@ async function save() {
       </template>
       <template v-else>
         <el-alert title="本批统一保存，任一分项版本或权限校验失败，整批不会保存。请核对后确认。" type="info" :closable="false" />
-        <el-card v-for="row in rows" :key="row.assetItemId" shadow="never"><template #header>{{ row.displayLabel }}</template><el-descriptions :column="1" border><el-descriptions-item v-for="key in form.keys.filter(key => key !== 'references')" :key="key" :label="labelFor(key)"><p class="asset-adjust-before">原：{{ row.before[key] || '未填写' }}</p><p>新：{{ valuesFor(row)[key] || '清空' }}</p></el-descriptions-item></el-descriptions></el-card>
+        <el-card v-for="row in rows" :key="row.assetItemId" shadow="never"><template #header>{{ row.displayLabel }}</template><el-descriptions :column="1" border><el-descriptions-item v-for="key in form.keys.filter(key => key !== 'references')" :key="key" :label="labelFor(key)"><p class="asset-adjust-before">原：{{ displayValue(key, row.before[key]) || '未填写' }}</p><p>新：{{ displayValue(key, valuesFor(row)[key]) || '清空' }}</p></el-descriptions-item></el-descriptions></el-card>
         <el-alert v-if="form.keys.includes('references')" :title="`全部分项追加：${form.referenceDescription || '参考附件'}；${referenceAttachments.length} 个附件`" type="info" :closable="false" />
       </template>
     </el-form>

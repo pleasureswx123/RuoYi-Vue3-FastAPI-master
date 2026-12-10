@@ -165,19 +165,30 @@ async def test_concurrent_save_and_append_preserve_prior_reference(pg_sessions):
         assert (await db.get(ShotGridAssetItem, FIRST_ITEM_ID)).lock_version == 0
 
 
-async def test_started_item_cannot_reassign_through_adjustment(pg_sessions):
-    await prepare(pg_sessions)
+@pytest.mark.parametrize('status', ['revision', 'pending_review', 'preparing', 'completed'])
+async def test_other_started_states_cannot_reassign_through_adjustment(pg_sessions, status):
     async with pg_sessions() as db:
+        await db.execute(update(ShotGridTask).where(ShotGridTask.task_id == FIRST_TASK_ID).values(task_status=status))
+        await db.commit()
         with pytest.raises(ShotGridDomainException) as caught:
             await Service.adjust(
                 db,
                 PROJECT_ID,
-                command({'assigneeUserId': CREATOR_ID}),
+                command({'assigneeUserIds': [CREATOR_ID]}),
                 _user(permissions=[*PERMISSIONS, 'shotgrid:task:assign']),
             )
         assert caught.value.http_status == 409
-    async with pg_sessions() as db:
         assert (await db.get(ShotGridTask, FIRST_TASK_ID)).lock_version == 0
+
+
+async def test_in_progress_reassign_requires_assignment_permission(pg_sessions):
+    await prepare(pg_sessions)
+    async with pg_sessions() as db:
+        with pytest.raises(ShotGridDomainException) as caught:
+            await Service.adjust(
+                db, PROJECT_ID, command({'assigneeUserIds': [CREATOR_ID]}), _user(permissions=PERMISSIONS)
+            )
+        assert caught.value.http_status == 403
 
 
 async def test_reference_files_append_and_invalid_owner_rolls_back_batch(pg_sessions):

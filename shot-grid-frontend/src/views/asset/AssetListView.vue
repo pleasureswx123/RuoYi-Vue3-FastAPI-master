@@ -288,7 +288,7 @@ const batchShortcuts = computed(() => [
   { action: 'assign', label: '批量分配制作人' },
   { action: 'schedule', label: '批量修改周期' },
   { action: batchFeedbackAction.value, label: '批量添加反馈' },
-  { action: 'adjust', label: '批量编辑制作要求' }
+  { action: 'adjust', label: '批量编辑制作任务' }
 ])
 function batchActionHint(action) {
   if (batchWorkspaceOpen.value || assetsLoading.value || assigning.value || deleting.value || itemActionBusy.value || scheduleBusy.value) return '正在处理，请稍候'
@@ -373,7 +373,7 @@ function assetItemTableActions(asset, row) {
   add('task', row.task?.taskId && hasPermission('shotgrid:task:query'), { label: '查看任务', type: 'primary', icon: View }, () => taskDrawer.value.open(`/tasks/${row.task.taskId}`))
   add('history', hasPermission('shotgrid:asset:query'), { label: '制作履历', color: '#159b94', icon: Clock }, () => { historyTarget.value = { projectId: currentProjectId.value, assetId: asset.assetId, itemId: row.assetItemId, title: `${asset.assetName} · ${row.productionItem || '未命名分项'}` } })
   add('detail', true, { label: '分项详情', color: '#159b94', icon: Clock }, () => openAsset(row))
-  add('adjust', canItemWorkspace(asset, row, 'adjust'), { label: '制作要求与参考资料', type: 'warning', icon: Edit }, () => openItemAdjustment(asset, row))
+  add('adjust', canItemWorkspace(asset, row, 'adjust'), { label: '编辑制作任务', type: 'warning', icon: Edit }, () => openItemAdjustment(asset, row))
   add('reopen', row.allowedActions?.includes('task.reopenReview') && hasPermission('shotgrid:version:reopen'), { label: '重新审核', type: 'warning', icon: View }, () => reviewEntry.value.open(asset, row.assetItemId, 'reopen'))
   add('review', canReviewAssets(asset) && row.allowedActions?.includes('task.review') && row.task?.taskStatus === 'pending_review' && row.latestVersion?.versionId, { label: '审核任务', type: 'primary', plain: false, icon: View }, () => reviewEntry.value.open(asset, row.assetItemId))
   add('append', canItemWorkspace(asset, row, 'appendIssue'), { label: '追加问题', type: 'warning', icon: Edit }, () => batchWorkspace.value.open([asset], [row.assetItemId], 'append'))
@@ -384,6 +384,9 @@ function assetFieldAction(row, field) {
   const asset = assets.value.find(parent => Number(parent.assetId) === Number(row.assetId))
   if (!asset) return null
   const actions = assetItemTableActions(asset, row)
+  if (field === 'assignee' && row.task?.taskStatus === 'in_progress' && hasPermission('shotgrid:task:assign')) {
+    return actions.find(action => action.key === 'adjust') || null
+  }
   const keys = { assignee: ['assign'], plan: ['schedule'], description: ['adjust', 'edit'] }[field] || []
   return keys.map(key => actions.find(action => action.key === key)).find(Boolean) || null
 }
@@ -744,7 +747,7 @@ async function confirmBatchAssign() {
     }
     const blockedItem = activeItems.find(item => !(item.allowedActions || []).includes('task.assign'))
     if (blockedItem) {
-      ElMessage.warning(`${blockedItem.productionItem || '待补制作分项'} 当前不能分配或改派，请刷新状态；仅未开工任务可改派`)
+      ElMessage.warning(`${blockedItem.productionItem || '待补制作分项'} 当前不能分配或改派，请刷新状态；制作中请使用「编辑制作任务」调整制作人`)
       return
     }
     if (!activeItems.length) {
@@ -1139,7 +1142,7 @@ onBeforeUnmount(() => {
     </ProjectDrawer>
     <AssetReviewEntry :key="currentProjectId" ref="reviewEntry" :project-id="currentProjectId || 0" @changed="refreshWorkspace" />
     <AssetStartDrawer ref="startDrawer" :project-id="currentProjectId || 0" :context-key="`${currentProjectId}:${appliedAssetQuery}`" :members="members" @active-change="itemActionBusy = $event" @changed="refreshWorkspace" />
-    <AssetProductionAdjustmentDialog v-if="adjustmentContext" :context="adjustmentContext" @close="closeItemAdjustment" />
+    <AssetProductionAdjustmentDialog v-if="adjustmentContext" :context="adjustmentContext" :members="members" @close="closeItemAdjustment" />
     <AssetItemBatchWorkspace ref="batchWorkspace" :item-status="appliedItemStatus" :project-id="currentProjectId || 0" :context-key="`${currentProjectId}:${appliedItemStatus}`" @changed="refreshWorkspace" @active-change="batchWorkspaceOpen = $event" />
     <AssetItemScheduleDialog ref="scheduleDialog" :project-id="currentProjectId || 0" :context-key="`${currentProjectId}:${appliedItemStatus}`" :members="members" @changed="refreshWorkspace" @busy-change="scheduleBusy = $event" />
     <RelatedDetailDrawer ref="taskDrawer" @closed="refreshWorkspace" />

@@ -64,7 +64,7 @@ const available = action => !blocked.value && !childOpen.value && selected.value
 const actionOptions = [
   { key: 'assign', label: '分配制作人', next: '选择制作人' },
   { key: 'schedule', label: '设置排期', next: '填写排期' },
-  { key: 'adjust', label: '制作要求与参考资料', next: '制作要求与参考资料' },
+  { key: 'adjust', label: '编辑制作任务', next: '编辑制作任务' },
   { key: 'review', label: '审核反馈', next: '填写反馈' },
   { key: 'append', label: '追加问题', next: '追加问题' }
 ]
@@ -80,7 +80,7 @@ function unavailableReason(row) {
   if (row.lifecycleStatus !== 'active' || row.asset.lifecycleStatus !== 'active') return '已归档，不能操作'
   if (entryAction.value === 'schedule' && !row.task) return '请先分配制作人'
   if (entryAction.value === 'assign' && !String(row.productionItem || '').trim()) return '请先完善分项信息'
-  if (entryAction.value === 'assign' && row.task?.taskStatus !== 'not_started' && row.task) return '已开工，不能直接改派'
+  if (entryAction.value === 'assign' && row.task?.taskStatus !== 'not_started' && row.task) return row.task.taskStatus === 'in_progress' ? '请通过编辑制作任务调整制作人' : '当前状态不能直接改派'
   if (row.task?.taskStatus === 'completed') return '已完成，不能执行此操作'
   return '当前状态或权限不支持此操作'
 }
@@ -303,7 +303,7 @@ defineExpose({ open })
   </el-drawer>
   <BatchOverallFeedbackDialog v-if="visible" ref="feedback" @active-change="feedbackOpen = $event" @saved="finishChild" @review="details.open(`/versions/${$event.latestVersion.versionId}`)" />
   <BatchAppendIssueDialog v-if="append" :context="append" @close="finishChild" />
-  <AssetProductionAdjustmentDialog v-if="adjustment" :context="adjustment" @close="finishChild" />
+  <AssetProductionAdjustmentDialog v-if="adjustment" :context="adjustment" :members="members" @close="finishChild" />
   <RelatedDetailDrawer ref="details" />
 </template>
 <style scoped>

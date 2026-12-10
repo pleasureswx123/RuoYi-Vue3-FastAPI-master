@@ -30,15 +30,18 @@ from module_shot_grid.entity.do.version_do import (
     ShotGridVersionSubmission,
     ShotGridVersionSubmissionFile,
 )
+from module_shot_grid.entity.vo.production_adjustment_vo import ShotGridAssetProductionAdjustmentModel
 from module_shot_grid.entity.vo.review_vo import ShotGridCandidatePromptUpdateModel, ShotGridReviewActionCreateModel
 from module_shot_grid.entity.vo.version_submission_vo import ShotGridVersionSubmissionCreateModel
 from module_shot_grid.exceptions import ShotGridDomainException
+from module_shot_grid.service.production_adjustment_service import ShotGridProductionAdjustmentService
 from module_shot_grid.service.review_service import ShotGridReviewService
 from module_shot_grid.service.version_submission_service import ShotGridVersionSubmissionService as Service
 from tests.module_shot_grid.test_asset_manager_start_pg import (
     ASSET_ID,
     BACKEND,
     CREATOR_ID,
+    FIRST_ITEM_ID,
     FIRST_TASK_ID,
     OUTSIDER_ID,
     PROJECT_ID,
@@ -407,10 +410,34 @@ async def test_asset_coauthors_submit_under_their_own_identity(pg_sessions: Sess
         await db.commit()
     with pytest.raises(ShotGridDomainException):
         await _submit(pg_sessions, user_id=OUTSIDER_ID)
-    async with pg_sessions() as db:
-        task = await db.get(ShotGridTask, FIRST_TASK_ID)
-        task.additional_assignee_ids = [OUTSIDER_ID]
-        await db.commit()
+
+    async def adjust_members(ids: list[int], lock: int) -> None:
+        async with pg_sessions() as db:
+            command = ShotGridAssetProductionAdjustmentModel(
+                items=[
+                    {
+                        'taskId': FIRST_TASK_ID,
+                        'assetId': ASSET_ID,
+                        'assetItemId': FIRST_ITEM_ID,
+                        'lockVersion': lock,
+                        'assetLockVersion': 0,
+                        'assetItemLockVersion': 0,
+                        'changes': {'assigneeUserIds': ids},
+                    }
+                ]
+            )
+            await ShotGridProductionAdjustmentService.adjust(
+                db, PROJECT_ID, command, _user(permissions=['shotgrid:task:edit', 'shotgrid:task:assign'])
+            )
+            task = await db.get(ShotGridTask, FIRST_TASK_ID)
+            assert task.task_status == 'in_progress'
+            assert [task.assignee_user_id, *task.additional_assignee_ids] == ids
+
+    await adjust_members([CREATOR_ID, OUTSIDER_ID], 0)
+    await adjust_members([OUTSIDER_ID], 1)
+    with pytest.raises(ShotGridDomainException):
+        await _submit(pg_sessions, user_id=CREATOR_ID)
+    await adjust_members([OUTSIDER_ID, CREATOR_ID], 2)
     for number, creator in enumerate((OUTSIDER_ID, CREATOR_ID), 1):
         result, _, _ = await _submit(pg_sessions, user_id=creator)
         version_id, _ = await _publish(pg_sessions, result.submission_id)

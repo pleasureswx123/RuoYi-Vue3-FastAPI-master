@@ -114,9 +114,9 @@ class ShotGridProductionAdjustmentService:
                         member = await ShotGridTaskDao.get_assignable_member(db, project_id, user_id)
                         if not member or not member.get('producer_code'):
                             raise shot_grid_error(422, 'SG_ASSIGNEE_INVALID', '所选制作人必须是有效项目制作人')
-                    if asset_mode and task.task_status != 'not_started':
+                    if asset_mode and task.task_status == 'revision':
                         raise shot_grid_error(
-                            409, 'SG_ADJUST_STATE', '已开工分项禁止普通改派，待修改任务请通过修改交接更换制作人'
+                            409, 'SG_ADJUST_STATE', '待修改任务请通过修改交接更换制作人'
                         )
                     cls._permission(current_user, 'shotgrid:task:assign')
                 if 'expected_start_time' in changes:

@@ -504,7 +504,7 @@ onBeforeUnmount(() => {
               <el-button v-if="itemCanAssign(item)" size="small" text type="primary" :icon="UserFilled" :disabled="startDisabled || scheduleBusy" @click="openAssign(item)">{{ item.task ? '改派制作人' : '分配制作人' }}</el-button>
               <el-button v-if="itemCanEdit(item)" size="small" text :type="item.productionItem ? 'default' : 'warning'" :icon="Edit" :disabled="startDisabled || scheduleBusy" @click="openItemForm(item)">{{ item.productionItem ? '编辑分项信息' : '完善信息' }}</el-button>
               <el-button v-if="item.task?.taskId && hasPermission('shotgrid:task:query')" size="small" text :icon="View" @click="taskDrawer.open(`/tasks/${item.task.taskId}`)">查看任务</el-button>
-              <el-button v-if="canAdvancedItem(item, 'adjust')" size="small" text type="warning" :disabled="batchWorkspaceOpen" @click="batchWorkspace.open([asset], [item.assetItemId], 'adjust')">制作要求与参考资料</el-button>
+              <el-button v-if="canAdvancedItem(item, 'adjust')" size="small" text type="warning" :disabled="batchWorkspaceOpen" @click="batchWorkspace.open([asset], [item.assetItemId], 'adjust')">编辑制作任务</el-button>
               <el-button v-if="item.allowedActions?.includes('task.reopenReview')" size="small" type="warning" @click="reopenEntry.open(asset, item.assetItemId, 'reopen')">重新审核</el-button>
               <el-button v-if="canAdvancedItem(item, 'review')" size="small" text type="primary" :disabled="batchWorkspaceOpen" @click="batchWorkspace.open([asset], [item.assetItemId], 'review')">反馈与复核</el-button>
               <el-button v-if="canAdvancedItem(item, 'appendIssue')" size="small" text type="warning" :disabled="batchWorkspaceOpen" @click="batchWorkspace.open([asset], [item.assetItemId], 'append')">追加问题</el-button>

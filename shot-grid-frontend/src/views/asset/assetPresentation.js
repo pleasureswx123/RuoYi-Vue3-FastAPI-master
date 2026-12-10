@@ -139,7 +139,7 @@ export function assetTaskAssigneeNames(task, members = []) {
     if (Number(id) === Number(task.assigneeUserId) && task.assigneeName) return task.assigneeName
     return task.additionalAssigneeNames?.[id] || `用户 ${id}`
   })
-  return names.join('、') || '未分配'
+  return names.join('、') || task?.assigneeName || '未分配'
 }
 
 export function assetAssigneeSummary(assigneeUserIds, members = []) {
