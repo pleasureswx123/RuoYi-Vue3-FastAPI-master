@@ -51,8 +51,14 @@ class ShotGridVersionSubmissionConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='SHOT_GRID_VERSION_SUBMISSION_', extra='ignore')
 
     max_candidates: int = Field(default=10, ge=1, le=50)
-    max_file_size_bytes: int = Field(default=100 * 1024 * 1024, gt=0)
-    max_batch_size_bytes: int = Field(default=500 * 1024 * 1024, gt=0)
+    max_file_size_bytes: int = Field(default=2 * 1024**3, gt=0, le=2 * 1024**3)
+    max_image_size_bytes: int = Field(default=500 * 1024**2, gt=0, le=500 * 1024**2)
+    max_batch_size_bytes: int = Field(default=5 * 1024**3, gt=0, le=5 * 1024**3)
+
+    def file_limit(self, task_kind: str) -> int:
+        if task_kind == 'asset_image':
+            return min(self.max_image_size_bytes, self.max_file_size_bytes)
+        return self.max_file_size_bytes
 
     @model_validator(mode='after')
     def validate_size_boundaries(self) -> 'ShotGridVersionSubmissionConfig':

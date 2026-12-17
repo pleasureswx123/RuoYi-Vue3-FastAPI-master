@@ -2,9 +2,12 @@ from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock
 
 import pytest
+from fastapi import Request
 from pydantic import ValidationError
 
 from module_admin.entity.vo.user_vo import CurrentUserModel, UserInfoModel
+from module_admin.service.common_service import CommonService
+from module_shot_grid.config import ShotGridVersionSubmissionConfig
 from module_shot_grid.controller.version_submission_controller import version_submission_controller
 from module_shot_grid.dao.version_submission_dao import ShotGridVersionSubmissionDao
 from module_shot_grid.entity.do.version_do import ShotGridVersionSubmission
@@ -351,6 +354,7 @@ class _RollbackExpiringSource:
     """模拟 AsyncSession.rollback 后禁止同步读取的持久 ORM 文件对象。"""
 
     def __init__(self, storage_key: str) -> None:
+        self.file_size = 8
         self._storage_key = storage_key
         self.expired = False
 
@@ -431,8 +435,8 @@ async def test_submit_preflight_returns_stable_ready_contract_without_writes(
             }
         ],
         'maxCandidates': 10,
-        'maxFileSizeBytes': 100 * 1024 * 1024,
-        'maxBatchSizeBytes': 500 * 1024 * 1024,
+        'maxFileSizeBytes': 2 * 1024**3,
+        'maxBatchSizeBytes': 5 * 1024**3,
         'openIssueSnapshotHash': EMPTY_ISSUE_SNAPSHOT_HASH,
         'allowedActions': ['version.add'],
     }
@@ -1512,3 +1516,116 @@ def test_named_version_layout_keeps_asset_items_and_rounds_separate() -> None:
     assert not service._matches_target_snapshot(
         _shot_context(), 'demo_V001_01.mp4', r'SHOT\EP01\001\0002\V001\demo_V001_01.mp4'
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('asset', [False, True])
+async def test_candidate_size_boundary(monkeypatch: pytest.MonkeyPatch, asset: bool) -> None:
+    _patch_submit_preflight(monkeypatch, context=_ready_asset_context() if asset else _ready_shot_context())
+    limit = 500 * 1024**2 if asset else 2 * 1024**3
+    name = 'result.png' if asset else 'result.mov'
+    result = await ShotGridVersionSubmissionService.preflight_submission(
+        AsyncMock(), TASK_ID, _preflight_command(name, limit), _current_user()
+    )
+    assert result.max_file_size_bytes == limit
+    with pytest.raises(ShotGridDomainException if asset else ValidationError):
+        await ShotGridVersionSubmissionService.preflight_submission(
+            AsyncMock(), TASK_ID, _preflight_command(name, limit + 1), _current_user()
+        )
+
+
+def test_candidate_batch_boundary() -> None:
+    candidates = [
+        {'clientFileKey': str(i), 'fileName': f'{i}.mov', 'fileSize': size * 1024**3, 'sortOrder': i}
+        for i, size in enumerate([2, 2, 1])
+    ]
+    ShotGridVersionSubmissionPreflightModel(candidates=candidates, changelog='上限')
+    candidates[-1]['fileSize'] += 1
+    with pytest.raises(ValidationError):
+        ShotGridVersionSubmissionPreflightModel(candidates=candidates, changelog='超限')
+
+
+@pytest.mark.asyncio
+async def test_upload_candidate_private_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_submit_preflight(monkeypatch, context=_ready_shot_context())
+    db = AsyncMock()
+    body = (
+        b'--test\r\nContent-Disposition: form-data; name="file"; filename="result.mov"\r\n\r\ncontent\r\n--test--\r\n'
+    )
+
+    async def receive() -> dict:
+        db.rollback.assert_awaited_once()
+        return {'type': 'http.request', 'body': body}
+
+    request = Request({'type': 'http', 'headers': [(b'content-type', b'multipart/form-data; boundary=test')]}, receive)
+    upload = AsyncMock()
+    monkeypatch.setattr(CommonService, 'upload_service', upload)
+    await ShotGridVersionSubmissionService.upload_candidate(request, db, TASK_ID, _current_user())
+    upload.assert_awaited_once()
+    assert upload.await_args.kwargs == {
+        'access_type': 'private',
+        'private_size_limit': 2 * 1024**3,
+        'private_extra_types': None,
+    }
+    assert upload.await_args.args[3].size == len(b'content')
+
+
+@pytest.mark.asyncio
+async def test_upload_stops_oversized_stream_without_content_length(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_submit_preflight(monkeypatch, context=_ready_shot_context())
+    monkeypatch.setattr(ShotGridVersionSubmissionConfig, 'file_limit', lambda self, kind: 8)
+    chunk = bytes(1024**2 + 9)
+    receive = AsyncMock(return_value={'type': 'http.request', 'body': chunk, 'more_body': True})
+    request = Request({'type': 'http', 'headers': [(b'content-type', b'multipart/form-data; boundary=test')]}, receive)
+    with pytest.raises(ShotGridDomainException) as error:
+        await ShotGridVersionSubmissionService.upload_candidate(request, AsyncMock(), TASK_ID, _current_user())
+    assert error.value.error_key == 'SG_VERSION_FILE_TOO_LARGE'
+
+
+@pytest.mark.asyncio
+async def test_psd_upload_only_for_assets(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_submit_preflight(monkeypatch, context=_ready_asset_context())
+    data = bytes.fromhex('38425053 0001 000000000000 0003 00000001 00000001 0008 0003') + bytes(14) + b'RGB'
+    result = await ShotGridVersionSubmissionService.preflight_submission(
+        AsyncMock(), TASK_ID, _preflight_command('art.PSD', len(data)), _current_user()
+    )
+    assert result.candidates[0].file_extension == 'psd'
+    upload = AsyncMock()
+    monkeypatch.setattr(CommonService, 'upload_service', upload)
+
+    async def submit(content: bytes) -> None:
+        body = (
+            b'--x\r\nContent-Disposition: form-data; name="file"; filename="art.PSD"\r\n\r\n'
+            + content
+            + b'\r\n--x--\r\n'
+        )
+        request = Request(
+            {'type': 'http', 'headers': [(b'content-type', b'multipart/form-data; boundary=x')]},
+            AsyncMock(return_value={'type': 'http.request', 'body': body}),
+        )
+        await ShotGridVersionSubmissionService.upload_candidate(request, AsyncMock(), TASK_ID, _current_user())
+
+    await submit(data)
+    assert upload.await_args.kwargs['private_extra_types'] == {'psd': 'image/vnd.adobe.photoshop'}
+    with pytest.raises(ShotGridDomainException):
+        await submit(b'fake')
+    _patch_submit_preflight(monkeypatch, context=_ready_shot_context())
+    with pytest.raises(ShotGridDomainException):
+        await submit(data)
+    upload.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('asset', [False, True])
+async def test_coproducer_can_submit_until_removed(monkeypatch: pytest.MonkeyPatch, asset: bool) -> None:
+    context = _ready_asset_context() if asset else _ready_shot_context()
+    context.update(assignee_user_id=USER_ID + 1, additional_assignee_ids=[USER_ID])
+    _patch_submit_preflight(monkeypatch, context=context)
+    command = _preflight_command('source.psd' if asset else 'source.mov')
+    result = await ShotGridVersionSubmissionService.preflight_submission(AsyncMock(), TASK_ID, command, _current_user())
+    assert result.ready
+    context['additional_assignee_ids'] = []
+    _patch_submit_preflight(monkeypatch, context=context)
+    with pytest.raises(ShotGridDomainException) as error:
+        await ShotGridVersionSubmissionService.preflight_submission(AsyncMock(), TASK_ID, command, _current_user())
+    assert error.value.error_key == 'SG_PROJECT_ACCESS_DENIED'

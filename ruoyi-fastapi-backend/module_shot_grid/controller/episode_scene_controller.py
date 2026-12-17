@@ -18,12 +18,14 @@ from module_shot_grid.entity.vo.episode_scene_vo import (
     ShotGridEpisodeQueryModel,
     ShotGridEpisodeUpdateModel,
     ShotGridSceneCreateModel,
+    ShotGridSceneForceDeleteModel,
     ShotGridSceneModel,
     ShotGridScenePageResponseModel,
     ShotGridSceneQueryModel,
     ShotGridSceneUpdateModel,
 )
 from module_shot_grid.service.episode_scene_service import ShotGridEpisodeSceneService
+from module_shot_grid.service.force_delete_service import ShotGridForceDeleteService
 from utils.response_util import ResponseUtil
 
 SQL_BIGINT_MAX = 9_223_372_036_854_775_807
@@ -284,3 +286,25 @@ async def delete_shot_grid_scene(
         episode=False,
     )
     return ResponseUtil.success(msg='场次已删除')
+
+
+@episode_scene_controller.post(
+    '/projects/{projectId}/scenes/{sceneId}/force-delete',
+    summary='强制删除场次及场内全部镜头',
+    dependencies=[
+        UserInterfaceAuthDependency('shotgrid:scene:archive'),
+        UserInterfaceAuthDependency('shotgrid:shot:forceDelete'),
+    ],
+)
+async def force_delete_shot_grid_scene(
+    project_id: Annotated[int, Path(alias='projectId', gt=0, le=SQL_BIGINT_MAX)],
+    target_id: Annotated[int, Path(alias='sceneId', gt=0, le=SQL_BIGINT_MAX)],
+    command: ShotGridSceneForceDeleteModel,
+    query_db: Annotated[AsyncSession, DBSessionDependency()],
+    current_user: Annotated[CurrentUserModel, CurrentUserDependency()],
+    access: Annotated[ShotGridProjectAccessModel, ProjectRoleDependency('director')],
+) -> Response:
+    result = await ShotGridForceDeleteService.delete_scene(
+        query_db, project_id, target_id, command, current_user, access
+    )
+    return ResponseUtil.success(data=result)

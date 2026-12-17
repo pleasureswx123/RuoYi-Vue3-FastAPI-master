@@ -65,6 +65,10 @@ export function deleteEpisode(projectId, episodeId, data) {
   return request({ url: projectUrl(projectId, `/episodes/${assertPositiveId(episodeId, '集')}`), method: 'delete', data, silentError: true })
 }
 
+export function forceDeleteScene(projectId, sceneId, data) {
+  return request({ url: projectUrl(projectId, `/scenes/${assertPositiveId(sceneId, '场次')}/force-delete`), method: 'post', data, silentError: true })
+}
+
 export function deleteScene(projectId, sceneId, data) {
   return request({ url: projectUrl(projectId, `/scenes/${assertPositiveId(sceneId, '场次')}`), method: 'delete', data, silentError: true })
 }
@@ -251,5 +255,5 @@ export function commitShotImport(projectId, data, idempotencyKey) {
 
 // 强制永久删除独立授权，后台清理独占文件。
 export function batchForceDeleteShots(projectId, items, reason) {
-  return request({ url: projectUrl(projectId, '/shots/batch-force-delete'), method: 'post', data: { items, reason } })
+  return request({ url: projectUrl(projectId, '/shots/batch-force-delete'), method: 'post', silentError: true, data: { items, reason } })
 }

@@ -18,13 +18,13 @@ import {
 import { createIdempotencyState } from '@/utils/idempotency'
 import VersionSubmissionStatus from './VersionSubmissionStatus.vue'
 import {
+  isPsdSource,
   acceptedToSubmissionStatus,
   isSubmissionTerminal,
   versionErrorState
 } from './versionPresentation'
 
-const MAX_VERSION_FILE_SIZE = 100 * 1024 * 1024
-const MAX_VERSION_BATCH_SIZE = 500 * 1024 * 1024
+const MAX_VERSION_BATCH_SIZE = 5 * 1024 ** 3
 const MAX_VERSION_CANDIDATES = 10
 const MAX_AUTOMATIC_POLL_ATTEMPTS = 30
 const MAX_CONSECUTIVE_POLL_ERRORS = 3
@@ -79,7 +79,10 @@ let pollAttemptCount = 0
 let consecutivePollErrors = 0
 let idempotency = createIdempotencyState(`version-${props.taskId}`)
 
-const acceptedExtensions = computed(() => props.taskKind === 'asset_image' ? ['jpg', 'png'] : ['mp4', 'mov'])
+const fileLimit = computed(() => props.taskKind === 'asset_image'
+  ? { bytes: 500 * 1024 ** 2, label: '500 MiB' }
+  : { bytes: 2 * 1024 ** 3, label: '2 GiB' })
+const acceptedExtensions = computed(() => props.taskKind === 'asset_image' ? ['jpg', 'png', 'psd'] : ['mp4', 'mov'])
 const acceptAttribute = computed(() => acceptedExtensions.value.map(item => `.${item}`).join(','))
 const isAppendSubmission = computed(() => props.taskStatus === 'pending_review' && props.taskKind !== 'shot_video')
 const isContinuousSubmission = computed(() => props.taskStatus === 'pending_review' && !isAppendSubmission.value)
@@ -232,7 +235,7 @@ function releaseCandidatePreviews(candidates = selectedCandidates.value) {
 }
 
 function createCandidatePreviewUrl(file) {
-  return file && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : ''
+  return file && !isPsdSource(file) && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : ''
 }
 
 function markCandidatePreviewError(candidate) {
@@ -425,8 +428,8 @@ function chooseFiles(uploadFile, uploadFiles) {
     fileUploadRef.value?.handleRemove?.(uploadFile)
     return
   }
-  if (file.size > MAX_VERSION_FILE_SIZE) {
-    validationMessage.value = '版本文件不能超过 100 MiB'
+  if (file.size > fileLimit.value.bytes) {
+    validationMessage.value = `版本文件不能超过 ${fileLimit.value.label}`
     fileUploadRef.value?.handleRemove?.(uploadFile)
     return
   }
@@ -442,7 +445,7 @@ function chooseFiles(uploadFile, uploadFiles) {
     return
   }
   if (rawFiles.reduce((total, item) => total + Number(item.raw.size || 0), 0) > MAX_VERSION_BATCH_SIZE) {
-    validationMessage.value = '候选文件总大小不能超过 500 MiB'
+    validationMessage.value = '候选文件总大小不能超过 5 GiB'
     fileUploadRef.value?.handleRemove?.(uploadFile)
     return
   }
@@ -499,7 +502,7 @@ function validateSelectedCandidates(_rule, candidates, callback) {
     return callback(new Error(`每批最多提交 ${MAX_VERSION_CANDIDATES} 个候选文件`))
   }
   if (candidates.reduce((total, item) => total + Number(item.file?.size || 0), 0) > MAX_VERSION_BATCH_SIZE) {
-    return callback(new Error('候选文件总大小不能超过 500 MiB'))
+    return callback(new Error('候选文件总大小不能超过 5 GiB'))
   }
   for (const candidate of candidates) {
     const file = candidate.file
@@ -507,7 +510,7 @@ function validateSelectedCandidates(_rule, candidates, callback) {
     if (!acceptedExtensions.value.includes(extension)) {
       return callback(new Error(`当前任务只接受 ${acceptedExtensions.value.map(item => item.toUpperCase()).join('/')} 文件`))
     }
-    if (file.size > MAX_VERSION_FILE_SIZE) return callback(new Error('单个候选文件不能超过 100 MiB'))
+    if (file.size > fileLimit.value.bytes) return callback(new Error(`单个候选文件不能超过 ${fileLimit.value.label}`))
     if (file.size <= 0) return callback(new Error('候选文件不能为空'))
   }
   callback()
@@ -642,6 +645,7 @@ async function submitVersion() {
       const candidate = targetCandidates[index]
       if (uploadResults.value[candidate.clientFileKey]) continue
       const response = await uploadProtectedVersionFile(candidate.file, {
+        taskId: targetTaskId,
         signal: controller.signal,
         onUploadProgress: event => {
           if (event.total && stillCurrent(generation, targetTaskId, targetOperationGeneration) && fileGeneration === targetFileGeneration) {
@@ -818,7 +822,7 @@ defineExpose({
           <el-icon><UploadFilled /></el-icon>
           <span>
             <strong>{{ selectedCandidates.length ? `已选择 ${selectedCandidates.length} 个候选文件` : submissionCopy.uploadPrompt }}</strong>
-            <small>可拖拽或多选；仅接受 {{ acceptedExtensions.map(item => item.toUpperCase()).join('/') }}，单个最大 100 MiB，整批最大 500 MiB</small>
+            <small>可拖拽或多选；仅接受 {{ acceptedExtensions.map(item => item.toUpperCase()).join('/') }}，单个最大 {{ fileLimit.label }}，整批最大 5 GiB</small>
           </span>
           <b>{{ selectedCandidates.length ? '继续添加' : '拖拽或选择' }}</b>
         </el-upload>
@@ -849,6 +853,10 @@ defineExpose({
                 >
                   当前浏览器不支持视频预览。
                 </video>
+                <div v-else-if="isPsdSource(candidate.file)" class="candidate-local-preview__fallback" role="status">
+                  <strong>Photoshop 源文件</strong>
+                  <span>本地不支持预览，将上传完整的 PSD 文件。</span>
+                </div>
                 <div v-else class="candidate-local-preview__fallback" role="status">
                   <strong>无法本地预览</strong>
                   <span>浏览器可能不支持该文件编码，仍可继续提交。</span>

@@ -47,7 +47,7 @@ vi.mock('@/views/shot/shotFeatures', () => ({ shotFeatures: { manualSortEnabled:
 
 const sortableCreate = vi.hoisted(() => vi.fn(() => ({ destroy: vi.fn() })))
 const openWorkDrawer = vi.fn(() => true)
-const workDrawerStub = { setup: (_, { expose }) => { expose({ open: openWorkDrawer }); return {} }, template: '<div />' }
+const workDrawerStub = { name: 'RelatedDetailDrawer', emits: ['closed'], setup: (_, { expose }) => { expose({ open: openWorkDrawer }); return {} }, template: '<div />' }
 
 // 履历面板独立测试覆盖；本文件不向真实服务发送后台请求。
 vi.mock('@/api/shot-grid/productionHistory', () => ({ getProductionHistory: vi.fn().mockRejectedValue({ status: 403, message: '当前测试不提供履历权限' }) }))
@@ -164,7 +164,7 @@ async function mountView(permissions = ['shotgrid:shot:list', 'shotgrid:shot:add
   await router.push('/shots?projectId=8')
   await router.isReady()
   const wrapper = mount(routed ? { template: '<router-view />' } : ShotListView, {
-    global: { plugins: [pinia, router], stubs: { ScheduleBoard: scheduleBoardStub, RelatedDetailDrawer: workDrawerStub, ...(resultsStub ? { ShotResultsPanel: { name: 'ShotResultsPanel', props: ['projectId', 'shotId'], methods: { canLeave: resultsCanLeave }, emits: ['close'], template: '<section data-testid="results-panel" />' } } : {}) }, components: { ...formComponents, ElCard, ElDialog, ElDrawer, ElPagination, ElRadioButton, ElRadioGroup, ElTable, ElTableColumn, ElTag } }
+    global: { plugins: [pinia, router], stubs: { ScheduleBoard: scheduleBoardStub, RelatedDetailDrawer: workDrawerStub, ...(resultsStub ? { ShotResultsPanel: { name: 'ShotResultsPanel', props: ['projectId', 'shotId'], methods: { canLeave: resultsCanLeave, reload: vi.fn() }, emits: ['close', 'work'], template: '<section data-testid="results-panel" />' } } : {}) }, components: { ...formComponents, ElCard, ElDialog, ElDrawer, ElPagination, ElRadioButton, ElRadioGroup, ElTable, ElTableColumn, ElTag } }
   })
   await flushPromises()
   await flushPromises()
@@ -349,6 +349,22 @@ describe('镜头管理真实列表页', () => {
     expect(wrapper.find('[aria-label="添加表格列"]').exists()).toBe(true)
     expect(wrapper.find('[aria-label="编辑镜头号 0001"]').attributes('disabled')).toBeDefined()
     wrapper.unmount()
+  })
+
+  it('镜头成果：提交成果打开对应任务，关闭后刷新当前镜头', async () => {
+    const { wrapper } = await mountView(['*:*:*'], null, { resultsStub: true })
+    try {
+      await wrapper.get('[aria-label="查看镜头成果 0001"]').trigger('click')
+      await flushPromises()
+      const panel = wrapper.getComponent({ name: 'ShotResultsPanel' })
+      const reload = vi.spyOn(panel.vm, 'reload')
+      openWorkDrawer.mockClear()
+      panel.vm.$emit('work', 71)
+      expect(openWorkDrawer).toHaveBeenCalledExactlyOnceWith('/tasks/71')
+      wrapper.getComponent({ name: 'RelatedDetailDrawer' }).vm.$emit('closed')
+      await flushPromises()
+      expect(reload).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
   })
 
   it('镜头成果：仅在右侧抽屉显示，表格不缩高，切换镜头更新侧栏', async () => {
@@ -1598,6 +1614,40 @@ describe('镜头管理真实列表页', () => {
     wrapper.unmount()
   })
 
+  it('新建集支持补空号、顺延、预告片及目录预览，拦截已有集号', async () => {
+    const { wrapper } = await mountView(['shotgrid:shot:list', 'shotgrid:episode:add', 'shotgrid:member:list'])
+    const rows = [1, 3].map(episodeNo => ({ episodeNo, episodeId: 20 + episodeNo, episodeCode: `EP00${episodeNo}`, sortOrder: episodeNo * 10 }))
+    getEpisodePage.mockResolvedValue({ rows, total: 2, hasNext: false })
+    await wrapper.findAllComponents(ElButton).find(item => buttonLabel(item) === '新建集').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.getComponent(EpisodeSceneCreateDialog)
+    const form = dialog.getComponent(ElForm)
+    const preview = () => form.get('.scene-preview').text()
+    const button = label => dialog.findAllComponents(ElButton).find(item => buttonLabel(item) === label)
+    expect(form.findAll('textarea')).toHaveLength(0)
+    expect(preview()).toContain('第 2 集')
+    expect(preview()).toContain('EP002')
+    await button('新增第 4 集').trigger('click')
+    expect(preview()).toContain('第 4 集')
+    await button('预告片（0）').trigger('click')
+    expect(preview()).toContain('预告片')
+    expect(preview()).toContain('EP000')
+    await dialog.getComponent({ name: 'ElInputNumber' }).setValue(1)
+    await flushPromises()
+    expect(button('新建集').props('disabled')).toBe(true)
+    expect(preview()).toContain('已有第 1 集')
+    await button('第 2 集').trigger('click')
+    await form.get('.hierarchy-form__grid .el-form-item:last-child input').setValue('初次相遇')
+    expect(preview()).toContain('初次相遇')
+    await button('添加说明和备注（选填）').trigger('click')
+    await form.get('textarea').setValue('开场')
+    await button('收起说明和备注').trigger('click')
+    await button('新建集').trigger('click')
+    await flushPromises()
+    expect(createEpisode).toHaveBeenCalledWith(8, expect.objectContaining({ episodeNo: 2, episodeName: '初次相遇', sortOrder: 20, description: '开场' }))
+    wrapper.unmount()
+  })
+
   it.each([0, 2])('项目管理人可新建集号 %s 和当前集下一场', async (episodeNo) => {
     const permissions = [
       'shotgrid:shot:list',
@@ -1738,6 +1788,39 @@ describe('镜头管理真实列表页', () => {
     wrapper.unmount()
   })
 
+  it('新建场次优先补 002，可切换顺延 008，拒绝重复并保持相邻排序', async () => {
+    const { wrapper } = await mountView(['shotgrid:shot:list', 'shotgrid:scene:add', 'shotgrid:member:list'])
+    const rows = [0, 1, 3, 4, 5, 6, 7].map(sceneNo => ({ sceneId: 30 + sceneNo, sceneNo, sortOrder: (sceneNo + 1) * 10 }))
+    getScenePage.mockResolvedValue({ rows, total: rows.length, hasNext: false })
+    await wrapper.findAllComponents(ElButton).find(button => buttonLabel(button) === '新建场次').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.getComponent(EpisodeSceneCreateDialog)
+    const button = label => dialog.findAllComponents(ElButton).find(item => buttonLabel(item) === label)
+    const input = dialog.getComponent({ name: 'ElInputNumber' })
+    expect(input.props('modelValue')).toBe(2)
+    const sceneForm = dialog.getComponent(ElForm)
+    const preview = () => sceneForm.get('.scene-preview').text()
+    expect(preview()).toContain('第一集')
+    expect(preview()).toContain('场 2 · 未命名')
+    await sceneForm.get('.hierarchy-form__grid .el-form-item:last-child input').setValue('控制室')
+    expect(preview()).toContain('场 2 · 控制室')
+    await button('添加说明和备注（选填）').trigger('click')
+    expect(sceneForm.findAll('textarea')).toHaveLength(2)
+    await button('新增场 8').trigger('click')
+    expect(input.props('modelValue')).toBe(8)
+    expect(preview()).toContain('场 8 · 控制室')
+    await input.setValue(3)
+    await flushPromises()
+    expect(button('新建场次').props('disabled')).toBe(true)
+    expect(createScene).not.toHaveBeenCalled()
+    await button('场 2').trigger('click')
+    await flushPromises()
+    await button('新建场次').trigger('click')
+    await flushPromises()
+    expect(createScene).toHaveBeenCalledWith(8, 21, expect.objectContaining({ sceneNo: 2, sceneName: '控制室', sortOrder: 30 }))
+    wrapper.unmount()
+  })
+
   it('新建场次允许创建 000 序场并自动使用规范名称', async () => {
     const { wrapper } = await mountView([
       'shotgrid:shot:list',
@@ -1840,6 +1923,19 @@ describe('镜头管理真实列表页', () => {
     expect(document.body.querySelector('.shot-hero__main').textContent).not.toContain('镜头缓慢推进动力舱')
     expect(document.body.querySelector('.detail-grid .shot-overview__production')).toBeNull()
     expect(getShotDetail).toHaveBeenCalledWith(8, 41, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    wrapper.unmount()
+  })
+
+  it('勾选制作中和已完成镜头可批量强删', async () => {
+    const rows = ['in_progress', 'completed'].map((status, i) => ({ ...shotRow, shotId: 41 + i, status, allowedActions: ['shot.forceDelete'] }))
+    getShotPage.mockResolvedValue({ rows, total: 2, hasNext: false })
+    const { wrapper } = await mountView(['shotgrid:shot:list', 'shotgrid:shot:forceDelete'])
+    const click = label => wrapper.find('.shot-batch-toolbar').findAllComponents(ElButton).find(item => item.text() === label).trigger('click')
+    await click('全选当前结果')
+    await flushPromises()
+    await click('强制删除镜头（2）')
+    await flushPromises()
+    expect(document.body.textContent).toContain('将永久删除 2 个镜头')
     wrapper.unmount()
   })
 
@@ -2202,6 +2298,43 @@ describe('镜头 Element Plus 表单契约', () => {
     updateShot.mockReset()
     assignShotTask.mockReset()
     assignShotTask.mockResolvedValue({ data: { taskId: 71 } })
+  })
+
+  it('新建镜头预览集场位置，提示同场重号并直接展示制作信息', async () => {
+    vi.useFakeTimers()
+    const wrapper = mount(ShotFormDialog, {
+      props: {
+        projectId: 8, operationGeneration: 1, initialEpisodeId: 21, initialSceneId: 31,
+        episodes: [{ episodeId: 21, episodeNo: 1, episodeCode: 'EP001' }]
+      },
+      global: { components: formComponents, stubs: { ProjectModal: projectModalStub } }
+    })
+    try {
+      await flushPromises()
+      const preview = () => wrapper.get('.shot-location').text()
+      const field = prop => wrapper.findAllComponents(ElFormItem).find(item => item.props('prop') === prop).getComponent(ElInput)
+      const submit = wrapper.findAllComponents(ElButton).find(item => buttonLabel(item) === '创建镜头')
+      expect(preview()).toContain('第 1 集')
+      expect(preview()).toContain('场 1 · 动力舱')
+      expect(wrapper.find('.shot-details-toggle').exists()).toBe(false)
+      for (const key of ['description', 'shotSize', 'dialogue', 'referenceDescription']) {
+        expect(field(key).isVisible()).toBe(true)
+      }
+      await field('description').setValue('镜头向前推进')
+      await field('shotNo').setValue('1')
+      await vi.advanceTimersByTimeAsync(400)
+      await flushPromises()
+      expect(getShotPage).toHaveBeenCalledWith(8, expect.objectContaining({ sceneId: 31, shotNoStart: 1, shotNoEnd: 1, pageSize: 1 }), expect.anything())
+      expect(preview()).toContain('镜头 0001 已存在')
+      expect(submit.props('disabled')).toBe(true)
+      expect(createShot).not.toHaveBeenCalled()
+      await field('shotNo').setValue('10')
+      await flushPromises()
+      expect(preview()).toContain('镜头 0010')
+      await submit.trigger('click')
+      await flushPromises()
+      expect(createShot).toHaveBeenCalledWith(8, expect.objectContaining({ shotNo: 10, description: '镜头向前推进' }))
+    } finally { wrapper.unmount(); vi.useRealTimers() }
   })
 
   it('新建镜头由按钮点击触发 Form 校验，失败时拦截请求，通过后提交并可重置', async () => {

@@ -44,6 +44,24 @@ server {
         proxy_buffering off;
     }
 
+    # 单个成果独立上传，额外预留 1 MiB 给 multipart 请求头与边界。
+    location ~ ^/prod-api/shot-grid/tasks/[1-9][0-9]*/version-files$ {
+        client_max_body_size 2049m;
+        client_body_timeout 300s;
+        rewrite ^/prod-api/(.*)$ /$1 break;
+        proxy_pass ${BACKEND_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Prefix /prod-api;
+        proxy_request_buffering off;
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 900s;
+        proxy_send_timeout 900s;
+    }
+
     location /prod-api/ {
         proxy_pass ${BACKEND_UPSTREAM}/;
         proxy_http_version 1.1;
@@ -54,7 +72,7 @@ server {
         proxy_set_header X-Forwarded-Prefix /prod-api;
         proxy_request_buffering off;
         proxy_connect_timeout 10s;
-        proxy_read_timeout 300s;
+        proxy_read_timeout 900s;
         proxy_send_timeout 300s;
     }
 

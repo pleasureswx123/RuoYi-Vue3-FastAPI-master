@@ -3,6 +3,7 @@ import hashlib
 import os
 import re
 import stat
+import struct
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -11,6 +12,10 @@ from module_shot_grid.service.nas_mount_resolver import NasMountResolutionError,
 from module_shot_grid.service.storage_path_adapter import ShotGridStoragePathAdapter
 from utils.upload_util import FilePathUtil
 
+PSD_HEADER = struct.Struct('>4sH6sHIIHH')
+PSD_MAX_CHANNELS = 56
+PSD_MAX_EDGE = 30_000
+PSD_CONTENT_TYPE = 'image/vnd.adobe.photoshop'
 HASH_CHUNK_SIZE = 1024 * 1024
 TARGET_RELATIVE_PARTS = 4
 VERSIONED_RELATIVE_PARTS = 6
@@ -425,12 +430,30 @@ class ShotGridVersionPublishPathAdapter(ShotGridStoragePathAdapter):
             raise cls._source_changed_error()
 
     @staticmethod
+    def is_psd_header(header: bytes) -> bool:
+        # 仅支持标准 PSD，拒绝 PSB、截断的文件头及无效的画布参数。
+        if len(header) < PSD_HEADER.size:
+            return False
+        signature, version, reserved, channels, height, width, depth, mode = PSD_HEADER.unpack_from(header)
+        return (
+            signature == b'8BPS'
+            and version == 1
+            and reserved == bytes(6)
+            and 1 <= channels <= PSD_MAX_CHANNELS
+            and 1 <= min(height, width) <= max(height, width) <= PSD_MAX_EDGE
+            and depth in {1, 8, 16, 32}
+            and mode in {0, 1, 2, 3, 4, 7, 8, 9}
+        )
+
+    @staticmethod
     def _sniff_media(header: bytes, task_kind: str) -> tuple[str, str]:
         if task_kind == 'asset_image':
             if header.startswith(b'\x89PNG\r\n\x1a\n'):
                 return 'png', 'image/png'
             if header.startswith(b'\xff\xd8\xff'):
                 return 'jpg', 'image/jpeg'
+            if ShotGridVersionPublishPathAdapter.is_psd_header(header):
+                return 'psd', PSD_CONTENT_TYPE
         elif task_kind == 'shot_video':
             ftyp_offset = header.find(b'ftyp', ISO_BMFF_TYPE_OFFSET, ISO_BMFF_HEADER_END)
             if ftyp_offset >= ISO_BMFF_TYPE_OFFSET and len(header) >= ftyp_offset + 2 * ISO_BMFF_BRAND_SIZE:

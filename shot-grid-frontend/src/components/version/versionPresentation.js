@@ -48,7 +48,7 @@ const STATUS_HTTP_COPY = Object.freeze({
   403: ['无权访问版本', '当前账号不是该资源的授权成员，或缺少所需版本权限。'],
   404: ['版本资源不存在', '任务、提交或版本可能已删除，也可能当前账号不可见。'],
   409: ['版本状态发生冲突', '请保留当前文件并刷新任务状态后重试。'],
-  413: ['文件超过上传上限', '单个版本文件不能超过 100 MiB。'],
+  413: ['文件超过上传上限', '单个视频最大 2 GiB，图片最大 500 MiB，整批最大 5 GiB。'],
   416: ['文件下载信息已失效', '请重新下载，或刷新版本文件信息后重试。'],
   500: ['版本处理异常', '暂时无法完成操作，请稍后重试。']
 })
@@ -133,4 +133,11 @@ export function versionSummaryLabel(version) {
   if (typeof version.versionNumber === 'string' && version.versionNumber.trim()) return version.versionNumber.trim()
   if (Number.isSafeInteger(version.versionNo) && version.versionNo > 0) return `V${String(version.versionNo).padStart(3, '0')}`
   return '版本号未知'
+}
+
+// 浏览器无法直接显示 PSD，预览使用后台生成的 JPEG。
+export function isPsdSource(file) {
+  if (file?.role === 'proxy_media' || file?.role === 'thumbnail') return false
+  return String(file?.contentType || '').toLowerCase() === 'image/vnd.adobe.photoshop'
+    || /\.psd$/i.test(file?.businessFileName || file?.originalName || file?.name || '')
 }

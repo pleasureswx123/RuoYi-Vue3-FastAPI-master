@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from module_shot_grid.config import SHOT_GRID_MEDIA_WORKER_CONFIG
+from module_shot_grid.service.media_derivation_service import ShotGridMediaDerivationService
 from module_shot_grid.service.version_publish_path_adapter import (
     ShotGridVersionPublishPathAdapter,
     VersionPublishPathAdapterError,
@@ -338,3 +340,25 @@ async def test_bad_version_hierarchy_creates_no_directory(tmp_path: Path, folder
     with pytest.raises(VersionPublishPathAdapterError):
         await ShotGridVersionPublishPathAdapter(source_root=source, allow_local_root=True).publish(context)
     assert set(nas.rglob('*')) == before
+
+
+@pytest.mark.asyncio
+async def test_asset_psd_inspection_and_derivation(tmp_path: Path) -> None:
+    # 1×1 RGB、无压缩的最小 PSD 样本，包含合成图。
+    content = bytes.fromhex('38425053 0001 000000000000 0003 00000001 00000001 0008 0003') + bytes(14) + b'RGB'
+    source_root, _, key = _prepare_roots(tmp_path, content, 'psd')
+    adapter = ShotGridVersionPublishPathAdapter(source_root=source_root, allow_local_root=True)
+    result = await adapter.inspect_source(storage_key=key, task_kind='asset_image', declared_extension='PSD')
+    assert result.extension == 'psd'
+    assert result.content_type == 'image/vnd.adobe.photoshop'
+    assert result.sha256 == hashlib.sha256(content).hexdigest()
+    outputs = ShotGridMediaDerivationService._derive_image(
+        source_root / key, tmp_path, Path('preview'), SHOT_GRID_MEDIA_WORKER_CONFIG
+    )
+    assert {item.role for item in outputs} == {'thumbnail', 'proxy_media'}
+    assert all(item.path.read_bytes().startswith(b'\xff\xd8\xff') for item in outputs)
+    assert (source_root / key).read_bytes() == content
+    with pytest.raises(VersionPublishPathAdapterError):
+        await adapter.inspect_source(storage_key=key, task_kind='shot_video', declared_extension='psd')
+    for invalid in (b'8BPS', b'8BPS\x00\x02' + content[6:], bytes(26), content[:12] + bytes(14)):
+        assert not adapter.is_psd_header(invalid)

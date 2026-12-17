@@ -1,4 +1,5 @@
 <script setup>
+import { isPsdSource } from '@/components/version/versionPresentation'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { VideoPlay } from '@element-plus/icons-vue'
 import { ElEmpty, ElIcon, ElImage, ElSkeleton, ElSkeletonItem } from 'element-plus'
@@ -18,7 +19,7 @@ let controller = null
 
 const reviewMedia = computed(() => props.candidate?.files?.find(file => file.role === 'review_media') || null)
 const thumbnail = computed(() => props.candidate?.files?.find(file => file.role === 'thumbnail')
-  || (String(reviewMedia.value?.contentType || '').startsWith('image/') ? reviewMedia.value : null))
+  || (!isPsdSource(reviewMedia.value) && String(reviewMedia.value?.contentType || '').startsWith('image/') ? reviewMedia.value : null))
 const isVideo = computed(() => String(reviewMedia.value?.contentType || '').startsWith('video/'))
 const stateMessage = computed(() => {
   if (!props.canPreview) return '无预览权限'

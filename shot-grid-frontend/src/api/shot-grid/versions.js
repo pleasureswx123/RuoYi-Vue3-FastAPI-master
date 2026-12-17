@@ -37,14 +37,14 @@ export function uploadProtectedVersionFile(file, options = {}) {
   const data = new FormData()
   data.append('file', file, file.name)
   return request({
-    url: '/common/files/upload',
+    url: `/shot-grid/tasks/${assertPositiveId(options.taskId, '任务')}/version-files`,
     method: 'post',
     data,
     headers: {
       'Content-Type': 'multipart/form-data',
       repeatSubmit: false
     },
-    timeout: 120_000,
+    timeout: 3_600_000,
     signal: options.signal,
     silentError: true,
     onUploadProgress: options.onUploadProgress
@@ -58,7 +58,7 @@ export function createVersionSubmission(taskId, data, idempotencyKey, options = 
     data,
     headers: idempotencyHeaders(idempotencyKey),
     signal: options.signal,
-    timeout: 120_000,
+    timeout: 900_000,
     silentError: true
   })
 }

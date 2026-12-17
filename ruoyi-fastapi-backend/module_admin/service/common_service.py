@@ -42,6 +42,9 @@ class CommonService:
         current_user: CurrentUserModel,
         file: UploadFile,
         access_type: Literal['public', 'private'] = 'public',
+        *,
+        private_size_limit: int | None = None,
+        private_extra_types: dict[str, str] | None = None,
     ) -> CrudResponseModel:
         """
         通用上传service
@@ -51,14 +54,23 @@ class CommonService:
         :param current_user: 当前用户对象
         :param file: 上传文件对象
         :param access_type: 文件访问类型
+        :param private_size_limit: 由鉴权后的业务服务指定私有文件上限
+        :param private_extra_types: 业务校验通过后允许的私有扩展名及媒体类型
         :return: 上传结果
         """
         if access_type not in {'public', 'private'}:
             raise ServiceException(message='文件访问类型不合法')
-        if not UploadUtil.check_file_extension(file):
+        extension = UploadUtil.get_file_extension(file.filename)
+        extra_type = (private_extra_types or {}).get(extension) if access_type == 'private' else None
+        if not extra_type and not UploadUtil.check_file_extension(file):
             raise ServiceException(message='文件类型不合法')
-        if file.size is not None and file.size > UploadConfig.MAX_FILE_SIZE:
-            raise ServiceException(message=f'文件大小不能超过{UploadConfig.MAX_FILE_SIZE // 1024 // 1024}MB')
+        limit = (
+            private_size_limit
+            if access_type == 'private' and private_size_limit is not None
+            else UploadConfig.MAX_FILE_SIZE
+        )
+        if file.size is not None and file.size > limit:
+            raise ServiceException(message=f'文件大小不能超过 {limit // 1024**2} MiB')
 
         now = datetime.now()
         relative_path = Path('upload', now.strftime('%Y'), now.strftime('%m'), now.strftime('%d'))
@@ -66,14 +78,13 @@ class CommonService:
         dir_path = Path(storage_root, relative_path)
         UploadUtil.ensure_directory(dir_path)
         file_id = str(uuid.uuid4())
-        extension = UploadUtil.get_file_extension(file.filename)
         original_filename = UploadUtil.get_original_filename(file.filename)
         file_stem = UploadUtil.get_safe_file_stem(file.filename)
         for _ in range(10):
             filename = f'{file_stem}_{now.strftime("%Y%m%d%H%M%S")}{UploadConfig.UPLOAD_MACHINE}{UploadUtil.generate_random_number()}.{extension}'
             filepath = dir_path / filename
             try:
-                total_size, file_hash = await cls._write_uploaded_file(file, filepath)
+                total_size, file_hash = await cls._write_uploaded_file(file, filepath, limit)
                 break
             except FileExistsError:
                 continue
@@ -98,7 +109,7 @@ class CommonService:
                 ownerUserId=user.user_id,
                 deptId=user.dept_id,
                 extension=extension,
-                contentType=file.content_type,
+                contentType=extra_type or file.content_type,
                 fileSize=total_size,
                 fileHash=file_hash,
                 createBy=user.user_name,
@@ -154,7 +165,7 @@ class CommonService:
         )
 
     @classmethod
-    async def _write_uploaded_file(cls, file: UploadFile, filepath: Path) -> tuple[int, str]:
+    async def _write_uploaded_file(cls, file: UploadFile, filepath: Path, limit: int | None = None) -> tuple[int, str]:
         """
         将上传文件写入目标路径并计算摘要
 
@@ -162,6 +173,7 @@ class CommonService:
         :param filepath: 文件目标路径
         :return: 文件大小和SHA-256
         """
+        limit = UploadConfig.MAX_FILE_SIZE if limit is None else limit
         total_size = 0
         file_hasher = hashlib.sha256()
         file_created = False
@@ -170,10 +182,8 @@ class CommonService:
                 file_created = True
                 while chunk := await file.read(1024 * 1024):
                     total_size += len(chunk)
-                    if total_size > UploadConfig.MAX_FILE_SIZE:
-                        raise ServiceException(
-                            message=f'文件大小不能超过{UploadConfig.MAX_FILE_SIZE // 1024 // 1024}MB'
-                        )
+                    if total_size > limit:
+                        raise ServiceException(message=f'文件大小不能超过 {limit // 1024**2} MiB')
                     file_hasher.update(chunk)
                     await target_file.write(chunk)
         except Exception:

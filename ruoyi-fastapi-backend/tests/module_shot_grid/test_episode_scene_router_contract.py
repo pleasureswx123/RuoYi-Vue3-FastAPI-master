@@ -3,6 +3,10 @@ from module_shot_grid.controller.episode_scene_controller import episode_scene_c
 from module_shot_grid.dependencies.project_access import CheckShotGridProjectAccess, CheckShotGridProjectRole
 
 EXPECTED_ROUTES = {
+    ('POST', '/shot-grid/projects/{projectId}/scenes/{sceneId}/force-delete'): (
+        'shotgrid:scene:archive',
+        'shotgrid:shot:forceDelete',
+    ),
     ('DELETE', '/shot-grid/projects/{projectId}/episodes/{episodeId}'): 'shotgrid:episode:archive',
     ('DELETE', '/shot-grid/projects/{projectId}/scenes/{sceneId}'): 'shotgrid:scene:archive',
     ('GET', '/shot-grid/projects/{projectId}/episodes'): 'shotgrid:episode:list',
@@ -37,10 +41,10 @@ def test_episode_scene_routes_have_exact_permissions_and_project_scope() -> None
             for dependency in route.dependencies
             if isinstance(dependency.dependency, CheckUserInterfaceAuth)
         ]
-        assert len(interface_dependencies) == 1
+        permissions = tuple(item.perm for item in interface_dependencies)
         calls = _dependency_calls(route)
         for method in route.methods:
-            actual[(method, route.path)] = interface_dependencies[0].perm
+            actual[(method, route.path)] = permissions
             if method == 'GET':
                 assert any(isinstance(call, CheckShotGridProjectAccess) for call in calls)
             else:
@@ -48,4 +52,4 @@ def test_episode_scene_routes_have_exact_permissions_and_project_scope() -> None
                 assert len(director_checks) == 1
                 assert director_checks[0].allowed_roles == {'director'}
 
-    assert actual == EXPECTED_ROUTES
+    assert actual == {route: (perms,) if isinstance(perms, str) else perms for route, perms in EXPECTED_ROUTES.items()}

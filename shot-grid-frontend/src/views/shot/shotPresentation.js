@@ -112,3 +112,8 @@ export function selectablePreviewRows(rows = []) {
     .filter(row => row.canImport && row.rowNumber >= 2 && row.sheetName)
     .map(row => ({ sheetName: row.sheetName, rowNumber: row.rowNumber }))
 }
+
+export function episodeTitle(episode) {
+  const number = episode.episodeNo ?? Number(episode.episodeCode?.slice(2))
+  return episode.episodeName?.trim() || (number === 0 ? '预告片' : `第 ${number} 集`)
+}

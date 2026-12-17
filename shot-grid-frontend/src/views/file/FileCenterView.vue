@@ -1,4 +1,5 @@
 <script setup>
+import TargetPurgeStatus from '@/components/TargetPurgeStatus.vue'
 import NasOpenButton from '@/components/NasOpenButton.vue'
 import { myProjectRoles } from '@/views/project/projectPresentation'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
@@ -51,6 +52,9 @@ const selectedProjectId = computed({
 })
 const selectedProject = computed(() => projects.value.find(item => String(item.projectId) === selectedProjectId.value) || null)
 const canDiagnose = computed(() => wildcard.value || canViewAll.value || myProjectRoles(selectedProject.value).includes('director'))
+const showPurges = ref(false)
+const canViewPurges = computed(() => selectedProject.value && canDiagnose.value && hasPermission('shotgrid:shot:forceDelete'))
+watch(selectedProjectId, () => { showPurges.value = false })
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / filters.pageSize)))
 const isVideoFile = file => String(file?.contentType || '').toLowerCase().startsWith('video/')
 const videoPreviewFor = file => {
@@ -215,9 +219,15 @@ onBeforeUnmount(() => {
   <section class="sg-page file-center-page">
     <header class="sg-page-heading">
       <div><p class="sg-eyebrow">FILES & NAS</p><h2 class="sg-page-title">文件与 NAS</h2><p class="sg-page-description">集中查看已提交的版本文件，下载所需文件并查看项目 NAS 路径。</p></div>
-      <el-button :icon="Refresh" :loading="projectsLoading || filesLoading" @click="refreshAll">刷新</el-button>
+      <div>
+        <el-button v-if="canViewPurges" @click="showPurges = true">镜头清理记录</el-button>
+        <el-button :icon="Refresh" :loading="projectsLoading || filesLoading" @click="refreshAll">刷新</el-button>
+      </div>
     </header>
 
+    <el-drawer v-if="canViewPurges" v-model="showPurges" :title="`${selectedProject.projectName} · 镜头清理记录`" size="min(900px, 96vw)" append-to-body destroy-on-close>
+      <TargetPurgeStatus v-if="showPurges" :project-id="selectedProjectId" entity-type="shot" history />
+    </el-drawer>
     <ProjectStatePanel v-if="projectsError" :title="projectsError.title" :message="projectsError.message" :retryable="projectsError.retryable" @retry="loadProjects" />
     <template v-else>
       <el-form ref="fileToolbarForm" :model="toolbar" class="file-toolbar sg-filter-bar" size="default" label-position="top" aria-label="文件工具栏">

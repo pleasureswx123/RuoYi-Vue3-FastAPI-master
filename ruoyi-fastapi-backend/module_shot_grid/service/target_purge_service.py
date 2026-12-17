@@ -6,7 +6,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.vo import PageResponseModel
+from config.get_scheduler import SchedulerUtil
 from module_admin.entity.vo.user_vo import CurrentUserModel
+from module_shot_grid.config import SHOT_GRID_STORAGE_WORKER_CONFIG
 from module_shot_grid.dao.project_audit_dao import ShotGridProjectAuditDao
 from module_shot_grid.dao.target_purge_dao import ShotGridTargetPurgeDao
 from module_shot_grid.entity.do.project_do import ShotGridProject
@@ -30,6 +32,7 @@ class ShotGridTargetPurgeService:
     @staticmethod
     def status(row: ShotGridTargetPurge) -> ShotGridTargetPurgeStatusModel:
         result = ShotGridTargetPurgeStatusModel.model_validate(row)
+        result.worker_enabled = SHOT_GRID_STORAGE_WORKER_CONFIG.enabled
         result.can_retry = row.purge_status in {'failed', 'retry_wait'}
         if row.purge_status == 'processing' and row.lease_until and row.lease_until <= datetime.now():
             result.last_error_message = '清理执行中断，需管理员确认旧进程退出后恢复；原编号继续保留'
@@ -99,6 +102,7 @@ class ShotGridTargetPurgeService:
             # 在提交使 ORM 属性过期前构造响应，避免重试已成功却返回异步查询错误。
             result = cls.status(row)
             await db.commit()
+            await SchedulerUtil.wake_storage_outbox()
             return result
         except Exception:
             await db.rollback()

@@ -23,6 +23,7 @@ VERSION_SUBMISSION_ROUTER_ORDER = 48
 SQL_BIGINT_MAX = 9_223_372_036_854_775_807
 
 EXPECTED_ROUTES = {
+    ('POST', '/shot-grid/tasks/{taskId}/version-files'): 'shotgrid:version:add',
     ('POST', '/shot-grid/tasks/{taskId}/version-submissions/preflight'): 'shotgrid:version:add',
     ('POST', '/shot-grid/tasks/{taskId}/version-submissions'): 'shotgrid:version:add',
     ('GET', '/shot-grid/tasks/{taskId}/version-submissions/current'): 'shotgrid:version:query',

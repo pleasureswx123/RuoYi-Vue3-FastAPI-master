@@ -7,7 +7,7 @@ import {
   downloadProtectedVersionFile,
   resolvePlaybackUrl
 } from '@/api/shot-grid/versions'
-import { versionErrorState } from './versionPresentation'
+import { isPsdSource, versionErrorState } from './versionPresentation'
 
 const props = defineProps({
   version: { type: Object, required: true },
@@ -37,6 +37,7 @@ const originalFile = version => version?.files?.find(file => file.isPrimary && f
 const thumbnailFile = version => version?.files?.find(file => file.role === 'thumbnail')
 
 function mediaKind(file) {
+  if (isPsdSource(file)) return 'unsupported'
   const contentType = String(file?.contentType || '').toLowerCase()
   if (contentType.startsWith('image/')) return 'image'
   if (contentType.startsWith('video/')) return 'video'

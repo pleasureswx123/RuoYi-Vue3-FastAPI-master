@@ -104,6 +104,43 @@ async function clickSubmissionButton(wrapper) {
 }
 
 describe('版本上传与发布面板', () => {
+  it.each([
+    ['shot_video', 'mov', 2 * 1024 ** 3, '2 GiB'],
+    ['asset_image', 'png', 500 * 1024 ** 2, '500 MiB'],
+    ['asset_image', 'PSD', 500 * 1024 ** 2, '500 MiB']
+  ])('校验 %s 的单文件和整批上限', async (taskKind, ext, limit, label) => {
+    const wrapper = mount(VersionSubmissionPanel, { ...mountOptions, props: {
+      taskId: 31, taskKind, taskStatus: 'in_progress', simple: true,
+      allowedActions: ['version.add'], hasAddPermission: true, canQuery: true
+    } })
+    await flushPromises()
+    const input = wrapper.get('input[type="file"]')
+    async function choose(name, size) {
+      const file = new File(['x'], name + '.' + ext)
+      Object.defineProperty(file, 'size', { value: size })
+      Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+      await input.trigger('change')
+      await flushPromises()
+    }
+    await choose('超限', limit + 1)
+    expect(wrapper.text()).toContain('版本文件不能超过 ' + label)
+    await choose('上限', limit)
+    expect(wrapper.text()).toContain('上限.' + ext)
+    if (ext === 'PSD') {
+      expect(input.attributes('accept')).toContain('.psd')
+      expect(wrapper.text()).toContain('将上传完整的 PSD 文件')
+      expect(wrapper.find('.candidate-local-preview img').exists()).toBe(false)
+    }
+    if (taskKind === 'shot_video') {
+      await choose('第二份', limit)
+      await choose('第三份', 1024 ** 3)
+      expect(wrapper.text()).toContain('第三份.mov')
+      await choose('第四份', 1)
+      expect(wrapper.text()).toContain('候选文件总大小不能超过 5 GiB')
+    }
+    wrapper.unmount()
+  })
+
   it('简洁制作表单允许留空说明，预检和创建使用相同默认说明且失败保留文件', async () => {
     createVersionSubmission.mockRejectedValueOnce({ httpStatus: 503, message: '发布暂不可用' })
     const wrapper = mount(VersionSubmissionPanel, { ...mountOptions, props: {

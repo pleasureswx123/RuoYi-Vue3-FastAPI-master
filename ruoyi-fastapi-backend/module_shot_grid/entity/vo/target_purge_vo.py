@@ -1,5 +1,6 @@
 """永久清理公开状态不包含私有存储路径。"""
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import Field
@@ -16,6 +17,8 @@ class ShotGridTargetPurgeStatusModel(ShotGridApiModel):
     last_error_key: str | None = None
     last_error_message: str | None = None
     can_retry: bool = False
+    worker_enabled: bool | None = None
+    create_time: datetime | None = None
 
 
 class ShotGridTargetPurgeQueryModel(ShotGridPageQueryModel):

@@ -6,11 +6,14 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from common.annotation.rate_limit_annotation import ApiRateLimit, ApiRateLimitPreset
 from common.aspect.db_seesion import DBSessionDependency
 from common.aspect.interface_auth import UserInterfaceAuthDependency
 from common.aspect.pre_auth import CurrentUserDependency, PreAuthDependency
+from common.constant import ApiNamespace
 from common.router import APIRouterPro
-from common.vo import DataResponseModel
+from common.vo import DataResponseModel, DynamicResponseModel
+from module_admin.entity.vo.common_vo import UploadResponseModel
 from module_admin.entity.vo.user_vo import CurrentUserModel
 from module_shot_grid.entity.vo.version_submission_vo import (
     ShotGridPlaybackTicketModel,
@@ -33,6 +36,37 @@ version_submission_controller = APIRouterPro(
     tags=['Shot Grid-版本提交与文件'],
     dependencies=[PreAuthDependency()],
 )
+
+
+@version_submission_controller.post(
+    '/tasks/{taskId}/version-files',
+    summary='上传当前任务的单个私有候选成果',
+    response_model=DynamicResponseModel[UploadResponseModel],
+    dependencies=[UserInterfaceAuthDependency('shotgrid:version:add')],
+    openapi_extra={
+        'requestBody': {
+            'required': True,
+            'content': {
+                'multipart/form-data': {
+                    'schema': {
+                        'type': 'object',
+                        'required': ['file'],
+                        'properties': {'file': {'type': 'string', 'format': 'binary'}},
+                    }
+                }
+            },
+        }
+    },
+)
+@ApiRateLimit(namespace=ApiNamespace.COMMON_PRIVATE_UPLOAD, preset=ApiRateLimitPreset.USER_RESOURCE_UPLOAD)
+async def upload_shot_grid_version_file(
+    request: Request,
+    task_id: Annotated[int, Path(alias='taskId', gt=0, le=SQL_BIGINT_MAX)],
+    query_db: Annotated[AsyncSession, DBSessionDependency()],
+    current_user: Annotated[CurrentUserModel, CurrentUserDependency()],
+) -> Response:
+    result = await ShotGridVersionSubmissionService.upload_candidate(request, query_db, task_id, current_user)
+    return ResponseUtil.success(model_content=result.result)
 
 
 @version_submission_controller.post(
@@ -182,6 +216,7 @@ async def download_shot_grid_version_file(
         'jpg': 'image/jpeg',
         'jpeg': 'image/jpeg',
         'png': 'image/png',
+        'psd': 'image/vnd.adobe.photoshop',
     }.get(extension, 'application/octet-stream')
     return ResponseUtil.streaming(
         data=download_result.data,

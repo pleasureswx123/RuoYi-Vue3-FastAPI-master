@@ -151,3 +151,27 @@ def test_version_review_json_routes_remain_inside_required_crypto_policy() -> No
     for method, path in json_routes:
         assert TransportCryptoMiddleware._is_excluded_path(path) is False
         assert TransportCryptoMiddleware._is_shot_grid_version_file_download(method, path) is False
+
+
+@pytest.mark.asyncio
+async def test_version_upload_exempts_only_multipart_post(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(TransportCryptoConfig, 'transport_crypto_enabled', True)
+    monkeypatch.setattr(TransportCryptoConfig, 'transport_crypto_mode', 'required')
+    monkeypatch.setattr(TransportCryptoConfig, 'transport_crypto_enabled_paths', '')
+    app = FastAPI()
+    app.add_middleware(TransportCryptoMiddleware)
+    path = '/shot-grid/tasks/31/version-files'
+    seen = []
+
+    @app.api_route('/shot-grid/tasks/{task_id}/{action}', methods=['POST', 'PUT'])
+    async def upload(request: Request) -> Response:
+        seen.append(request.url.path)
+        return Response(status_code=401)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        files = {'file': ('test.mov', b'test')}
+        assert (await client.post(path, files=files)).status_code == HTTPStatus.UNAUTHORIZED
+        await client.post(path, json={})
+        await client.put(path, files=files)
+        await client.post('/shot-grid/tasks/31/version-submissions', files=files)
+        assert seen == [path]

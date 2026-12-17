@@ -54,13 +54,10 @@ def test_shot_grid_foreign_keys_preserve_data_except_explicit_owned_relations() 
         (c.table.name, tuple(col.name for col in c.columns)) for c in foreign_keys if c.ondelete == 'CASCADE'
     }
     assert actual_cascades == cascades
-    platform_users = [
-        c
-        for c in foreign_keys
-        if (c.table.name, tuple(col.name for col in c.columns))
-        in {('sg_daily_record', ('user_id',)), ('sg_feedback_message', ('recipient_id',))}
-    ]
-    assert len(platform_users) == 2 and all(c.ondelete is None for c in platform_users)
+    user_refs = {('sg_daily_record', ('user_id',)), ('sg_feedback_message', ('recipient_id',))}
+    platform_users = [c for c in foreign_keys if (c.table.name, tuple(col.name for col in c.columns)) in user_refs]
+    assert {(c.table.name, tuple(col.name for col in c.columns)) for c in platform_users} == user_refs
+    assert all(c.ondelete is None for c in platform_users)
     domain_foreign_keys = [c for c in foreign_keys if c.ondelete != 'CASCADE' and c not in platform_users]
 
     assert domain_foreign_keys

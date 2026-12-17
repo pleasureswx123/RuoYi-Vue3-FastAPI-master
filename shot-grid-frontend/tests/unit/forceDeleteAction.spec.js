@@ -1,5 +1,5 @@
 import { mount, flushPromises } from '@vue/test-utils'
-import { ElButton } from 'element-plus'
+import { ElButton, ElMessage } from 'element-plus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ForceDeleteAction from '@/components/ForceDeleteAction.vue'
 import { batchForceDeleteShots } from '@/api/shot-grid/shots'
@@ -43,6 +43,21 @@ describe('强制删除交互', () => {
     await flushPromises()
     expect(batchForceDeleteShots).toHaveBeenCalledExactlyOnceWith(1, [{ shotId: 7, lockVersion: 3 }], '清理测试')
     expect(wrapper.emitted('deleted')).toHaveLength(1)
+  })
+  it('服务端异常只提示一次并保留原因，不展示 SQL', async () => {
+    const notify = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
+    try {
+      batchForceDeleteShots.mockRejectedValueOnce({ status: 500, message: 'SELECT sg_final_delivery.additional_files' })
+      await open()
+      await wrapper.get('textarea').setValue('误建')
+      await button('确认强制删除').trigger('click')
+      await flushPromises()
+      expect(notify).toHaveBeenCalledExactlyOnceWith('强制删除失败，请刷新核对结果，若仍失败请联系管理员')
+      expect(wrapper.get('textarea').element.value).toBe('误建')
+      expect(wrapper.emitted('deleted')).toBeUndefined()
+    } finally {
+      notify.mockRestore()
+    }
   })
   it('切换项目后取消旧目标提交', async () => {
     await open()

@@ -8,7 +8,6 @@ import 'element-plus/es/components/checkbox-group/style/css'
 import 'element-plus/es/components/slider/style/css'
 import TaskFeedbackShortcut from '@/views/task/components/TaskFeedbackShortcut.vue'
 import ForceDeleteAction from '@/components/ForceDeleteAction.vue'
-import TargetPurgeStatus from '@/components/TargetPurgeStatus.vue'
 import { myProjectRoles, memberRoles } from '@/views/project/projectPresentation'
 import ReviewReferenceFiles from '@/components/review/ReviewReferenceFiles.vue'
 import ShotTaskFeedbackDialog from '@/components/version/ShotTaskFeedbackDialog.vue'
@@ -49,7 +48,6 @@ import ShotImportDialog from '@/views/shot/components/ShotImportDialog.vue'
 import { formatShotCode, formatShotDuration, shotAssigneeName, shotAssigneeOptionLabel, shotErrorState, shotStatusMeta, shotStatusTagClass } from '@/views/shot/shotPresentation'
 
 const rowHeightForm = ref(null)
-const purgeRefresh = ref(0)
 
 const ScheduleBoard = defineAsyncComponent(() => import('@/views/schedule/ScheduleBoard.vue'))
 const ShotResultsPanel = defineAsyncComponent(() => import('./components/ShotResultsPanel.vue'))
@@ -109,6 +107,12 @@ const showDetail = ref(false)
 const workDrawer = ref(null)
 const openingWorkShotId = ref(null)
 const workDrawerProjectId = ref(null)
+const submissionShotId = ref(null)
+function openResultsSubmission(taskId) {
+  if (!resultsShotId.value || workDrawerProjectId.value || !canViewTask({ taskId })) return
+  submissionShotId.value = resultsShotId.value
+  openTaskDetail({ taskId })
+}
 function canViewTask(shot) {
   return hasPermission('shotgrid:task:query') && Number.isSafeInteger(Number(shot.taskId)) && Number(shot.taskId) > 0
 }
@@ -230,8 +234,13 @@ async function openWork(shot) {
 }
 async function handleWorkDrawerClosed() {
   const projectId = workDrawerProjectId.value
+  const shotId = submissionShotId.value
+  submissionShotId.value = null
   workDrawerProjectId.value = null
   if (disposed || projectId !== currentProjectId.value) return
+  if (shotId && shotId === resultsShotId.value && !resultsPanel.value?.dirty) {
+    void resultsPanel.value?.reload()
+  }
   try {
     await loadShots(null, true)
   } catch {
@@ -296,7 +305,7 @@ async function moveShotResults(offset) {
   }
 }
 function navigateShotByKey(event) {
-  if (!resultsShotId.value || viewMode.value !== 'table' || event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
+  if (workDrawerProjectId.value || !resultsShotId.value || viewMode.value !== 'table' || event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
   if (event.target?.closest('input, textarea, select, button, a, video, [contenteditable], [role="combobox"], [role="listbox"], [role="slider"]')) return
   if ([...document.querySelectorAll('.el-dialog, .el-message-box')].some(element => element.getClientRects().length)) return
   if (event.target !== document.body && !event.target?.closest('.shot-page, .shot-results-drawer')) return
@@ -1453,7 +1462,6 @@ async function handleDetailChanged(operationContext) {
 
 async function handleDetailDeleted(operationContext) {
   if (currentProjectId.value !== Number(operationContext?.projectId)) return
-  purgeRefresh.value++
   closeDetailDrawer()
   await loadShots()
 }
@@ -1715,7 +1723,15 @@ watch(() => sessionStore.episodeChange, change => {
     return
   }
   if (change.scene) {
-    if (change.action === 'deleteScene' && String(query.episodeId) === String(id)) {
+    if (change.forced) {
+      if (!query.episodeId || String(query.episodeId) === String(id)) {
+        if (String(query.sceneId) === String(change.scene.sceneId)) query.sceneId = ''
+        clearShotSelection()
+        query.pageNum = 1
+        void loadShots()
+        if (query.episodeId) void loadScenes(false)
+      }
+    } else if (change.action === 'deleteScene' && String(query.episodeId) === String(id)) {
       if (String(query.sceneId) === String(change.scene.sceneId)) { query.sceneId = ''; query.pageNum = 1; void loadShots() }
       void loadScenes(false)
     }
@@ -1824,7 +1840,6 @@ onBeforeUnmount(() => { disposed = true; closeSingleAssign(); destroyRowSortable
       <h2 class="sg-page-title">镜头管理</h2>
       <div class="shot-heading__actions"><el-button v-if="canCreateEpisode" @click="openHierarchyCreate('episode')">新建集</el-button><el-button v-if="canCreateScene" :disabled="!episodes.length" @click="openHierarchyCreate('scene')">新建场次</el-button><el-button v-if="canImport" :icon="Upload" @click="openImportDialog">导入 Excel</el-button><el-button v-if="canCreate" type="primary" :icon="Plus" @click="openCreateDialog">新建镜头</el-button></div>
     </header>
-    <TargetPurgeStatus :project-id="currentProjectId" entity-type="shot" :refresh-key="purgeRefresh" />
 
     <ProjectStatePanel v-if="projectsError" :title="projectsError.title" :message="projectsError.message" :retryable="projectsError.retryable" @retry="loadProjects" />
     <template v-else>
@@ -1889,6 +1904,7 @@ onBeforeUnmount(() => { disposed = true; closeSingleAssign(); destroyRowSortable
             <el-tooltip :content="batchDisabledReason('assign') || '统一分配制作人，或逐镜头选择不同制作人'" placement="top"><span><el-button :loading="assigning" :disabled="Boolean(batchDisabledReason('assign'))" @click="openBatchProducer">批量分配制作人<span v-if="selectedShots.length">（{{ selectedShots.length }}）</span></el-button></span></el-tooltip>
             <el-button v-if="selectedShots.length && selectedShots.every(canAdjustShot)" text :disabled="batchBusy || selectedShots.length > 100" @click="openProductionAdjustment(selectedShots)">批量编辑制作任务（{{ selectedShots.length }}）</el-button>
             <el-button v-if="selectedShots.length && canDelete" text type="danger" :disabled="batchBusy || !canDeleteSelection" @click="confirmDeleteShots(selectedShots)">批量删除（{{ selectedShots.length }}）</el-button>
+            <ForceDeleteAction v-if="selectedShots.length" :project-id="currentProjectId" entity-type="shot" :items="selectedShots" :disabled="batchBusy || selectedShots.length > 100" @deleted="clearShotSelection(); loadShots()" />
           </div>
           <small class="shot-batch-toolbar__hint">勾选镜头左侧方框，可跨场次多选；每次最多操作 100 个镜头。灰色按钮悬停可查看原因。</small>
         </section>
@@ -1935,7 +1951,7 @@ onBeforeUnmount(() => { disposed = true; closeSingleAssign(); destroyRowSortable
                     <template #reference><el-button link :aria-label="`镜头 ${row.shotCode} 更多`">更多</el-button></template>
                     <ShotActionButtons :actions="moreActions(row)" />
                     <el-button v-if="canEditShot(row) || canAdjustShot(row)" link type="primary" @click="editCell(row, 'references', $event)">编辑参考素材</el-button>
-                    <ForceDeleteAction :project-id="currentProjectId" entity-type="shot" :items="[row]" compact @deleted="purgeRefresh++; loadShots()" />
+                    <ForceDeleteAction :project-id="currentProjectId" entity-type="shot" :items="[row]" compact @deleted="loadShots()" />
                   </el-popover>
                 </div>
               </template>
@@ -2014,7 +2030,7 @@ onBeforeUnmount(() => { disposed = true; closeSingleAssign(); destroyRowSortable
                     <div class="story-frame__summary"><span>{{ formatShotDuration(shot.durationMs) }}</span><span>{{ shotAssigneeName(shot.assignee, members) }}</span></div>
                     <TaskFeedbackShortcut v-if="shot.taskId" :task-id="Number(shot.taskId)" :enabled="Boolean(shot.latestVersion) && hasPermission('shotgrid:note:list') && canViewTask(shot)" :refresh-key="`${shot.latestVersion?.versionId}:${shot.taskLockVersion}`" @open="openShotResults(shot)" />
                     <ShotActionButtons class="story-frame__actions" :actions="shotActions(shot)">
-                      <ForceDeleteAction :project-id="currentProjectId" entity-type="shot" :items="[shot]" compact @deleted="purgeRefresh++; loadShots()" />
+                      <ForceDeleteAction :project-id="currentProjectId" entity-type="shot" :items="[shot]" compact @deleted="loadShots()" />
                     </ShotActionButtons>
                   </div>
                 </el-card>
@@ -2051,7 +2067,7 @@ onBeforeUnmount(() => { disposed = true; closeSingleAssign(); destroyRowSortable
     <ShotFormDialog v-if="showEdit && !editAnchor && editContext && editingShot" :project-id="editContext.projectId" :operation-generation="editContext.operationGeneration" :episodes="episodes" :shot="editingShot" @close="closeEditDialog" @saved="handleEdited" @refresh="handleEditRefresh" />
     <ShotAssignDialog v-if="singleAssignContext" :key="singleAssignContext.operationGeneration" :project-id="singleAssignContext.projectId" :operation-generation="singleAssignContext.operationGeneration" :shot="singleAssignContext.shot" :members="members" @close="closeSingleAssign" @assigned="handleSingleAssigned" @refresh="refreshSingleAssign" />
     <ShotImportDialog v-if="showImport && importProjectId && importOperationGeneration" :project-id="importProjectId" :operation-generation="importOperationGeneration" :project-name="project?.projectName" @close="closeImportDialog" @imported="handleImported" />
-    <EpisodeSceneCreateDialog v-if="showHierarchyCreate && currentProjectId" :project-id="currentProjectId" :mode="hierarchyCreateMode" :episodes="episodes" :initial-episode-id="query.episodeId" @close="closeHierarchyCreate" @saved="handleHierarchySaved" />
+    <EpisodeSceneCreateDialog v-if="showHierarchyCreate && currentProjectId" :project-id="currentProjectId" :project-name="project?.projectName" :mode="hierarchyCreateMode" :episodes="episodes" :initial-episode-id="query.episodeId" @close="closeHierarchyCreate" @saved="handleHierarchySaved" />
     <el-drawer v-model="showBatchAssign" class="shot-batch-assign-drawer" :title="batchAssignLabel" size="min(1040px, 95vw)" direction="rtl" append-to-body :close-on-click-modal="!assigning" :close-on-press-escape="!assigning" :show-close="!assigning" @close="closeBatchAssignDialog()">
       <el-form ref="batchAssignFormRef" :model="batchAssignForm" :rules="batchAssignRules" class="batch-assign-form" label-position="top" aria-label="镜头批量分配表单" :disabled="assigning || batchAssignAttempted">
         <div class="batch-assign-summary"><strong>共 {{ batchAssignForm.rows.length }} 个镜头待核对</strong><span>先批量指定制作人，再逐项微调，确认后生效。</span></div>
@@ -2087,7 +2103,7 @@ onBeforeUnmount(() => { disposed = true; closeSingleAssign(); destroyRowSortable
   <ResultsDrawer :model-value="Boolean(resultsShotId)" title="镜头" :modal="false" modal-penetrable :lock-scroll="false" :close-on-click-modal="false" aria-modal="false" modal-class="shot-results-drawer" append-to-body destroy-on-close :before-close="beforeCloseResults">
     <template #header><div class="shot-results-navigation"><strong>镜头</strong><el-button size="small" :disabled="batchBusy || shotsLoading || resultsIndex <= 0" @click="moveShotResults(-1)">上一镜头</el-button><el-button size="small" :disabled="batchBusy || shotsLoading || resultsIndex < 0 || resultsIndex >= shots.length - 1" @click="moveShotResults(1)">下一镜头</el-button><el-text size="small" type="info">↑ ↓ 快速切换</el-text></div></template>
     <Suspense>
-      <ShotResultsPanel v-if="resultsShotId && currentProjectId" ref="resultsPanel" :key="`${currentProjectId}:${resultsShotId}`" :project-id="currentProjectId" :shot-id="resultsShotId" :preview-on-load="resultsPreview" @updated="refreshAfterBatch([])" />
+      <ShotResultsPanel v-if="resultsShotId && currentProjectId" ref="resultsPanel" :key="`${currentProjectId}:${resultsShotId}`" :project-id="currentProjectId" :shot-id="resultsShotId" :preview-on-load="resultsPreview" @work="openResultsSubmission" @updated="refreshAfterBatch([])" />
       <template #fallback><el-skeleton animated :rows="4" aria-label="正在加载镜头成果" /></template>
     </Suspense>
   </ResultsDrawer>

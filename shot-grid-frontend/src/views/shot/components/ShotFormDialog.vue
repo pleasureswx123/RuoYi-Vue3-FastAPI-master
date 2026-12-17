@@ -3,8 +3,8 @@ import { ElMessageBox, ElTooltip } from 'element-plus'
 import { QuestionFilled } from '@element-plus/icons-vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
-import { createShot, getScenePage, updateShot } from '@/api/shot-grid/shots'
-import { secondsToDurationMs, shotErrorState } from '@/views/shot/shotPresentation'
+import { createShot, getScenePage, getShotPage, updateShot } from '@/api/shot-grid/shots'
+import { episodeTitle, secondsToDurationMs, shotErrorState } from '@/views/shot/shotPresentation'
 import ReviewReferenceInput from '@/components/review/ReviewReferenceInput.vue'
 import { useReviewReferenceAttachments } from '@/composables/useReviewReferenceAttachments'
 import ProjectDrawer from '@/views/project/components/ProjectDrawer.vue'
@@ -97,8 +97,43 @@ async function requestClose() {
 }
 
 const isEdit = computed(() => Boolean(props.shot?.shotId))
-const canSubmit = computed(() => !busy.value && !scenesLoading.value)
+const duplicate = ref(false)
+const canSubmit = computed(() => !busy.value && !scenesLoading.value && !duplicate.value)
+const currentEpisode = computed(() => props.episodes.find(item => String(item.episodeId) === form.episodeId))
+const currentScene = computed(() => scenes.value.find(item => String(item.sceneId) === form.sceneId))
+const sceneTitle = scene => `场 ${scene.sceneNo ?? Number(scene.sceneCode)} · ${scene.sceneName || '未命名'}`
 const MAX_SHOT_NO = 214748364
+const shotCode = computed(() => {
+  const raw = String(form.shotNo ?? '').trim()
+  const number = Number(raw)
+  return /^[0-9]+$/.test(raw) && number > 0 && number <= MAX_SHOT_NO ? String(number).padStart(4, '0') : ''
+})
+
+// 只查询当前场次的一个编号。归档记录与并发冲突仍由创建接口校验。
+watch([() => form.sceneId, shotCode], ([sceneId, code], _, onCleanup) => {
+  if (isEdit.value) return
+  duplicate.value = false
+  if (requestError.value?.status === 409) requestError.value = null
+  if (!sceneId || !code) return
+  const controller = new AbortController()
+  const timer = setTimeout(async () => {
+    if (busy.value) return
+    try {
+      const result = await getShotPage(operationContext.projectId, {
+        sceneId: Number(sceneId), shotNoStart: Number(code), shotNoEnd: Number(code), pageNum: 1, pageSize: 1
+      }, { signal: controller.signal })
+      if (controller.signal.aborted || busy.value) return
+      duplicate.value = Boolean(result.rows?.some(row => Number(row.sceneId) === Number(sceneId) && Number(row.shotNo) === Number(code)))
+    } catch {
+      // 查询失败时仍可提交，由服务端执行最终查重。
+    }
+  }, 350)
+  onCleanup(() => {
+    clearTimeout(timer)
+    controller.abort()
+  })
+})
+
 const positiveIdRule = message => ({
   validator: (_rule, value, callback) => {
     const id = Number(value)
@@ -220,14 +255,17 @@ function buildPayload() {
 }
 
 async function submit() {
-  if (busy.value || scenesLoading.value) return
+  if (!canSubmit.value) return
   busy.value = true
   validationMessage.value = ''
   requestError.value = null
   const valid = shotFormRef.value
     ? await shotFormRef.value.validate().catch(() => false)
     : false
-  if (!valid) { busy.value = false; return }
+  if (!valid) {
+    busy.value = false
+    return
+  }
   let payload
   try { payload = buildPayload() } catch (error) { validationMessage.value = error.message; busy.value = false; return }
   try {
@@ -265,7 +303,7 @@ onBeforeUnmount(() => {
   <component
     :is="embedded ? 'div' : isEdit ? ProjectDrawer : ProjectModal"
     :title="isEdit ? `编辑 ${[shot.episodeCode, shot.sceneCode, shot.shotCode].filter(Boolean).join(' / ')}` : '新建镜头'"
-    :description="isEdit ? '点击字段修改；目录已冻结的镜头不能改号或换场次。' : '手动填写镜头号，允许跳号，同一场次不能重复；创建后可继续补充制作信息。'"
+    :description="isEdit ? '点击字段修改；目录已冻结的镜头不能改号或换场次。' : '选好集和场次，再填写镜头号。可以跳号，例如输入 10 会显示为 0010。'"
     :busy="busy"
     v-bind="isEdit ? { closeGuard: confirmDiscardChanges } : {}"
     wide
@@ -274,10 +312,10 @@ onBeforeUnmount(() => {
     <strong v-if="embedded" class="shot-form__inline-title">编辑{{ fieldTitles[field] }}</strong>
     <el-form ref="shotFormRef" :class="{ 'shot-form--inline': embedded }" :model="form" :rules="shotFormRules" class="shot-form" size="default" label-position="top" aria-label="镜头信息表单">
       <el-card v-if="!field || ['shotNo', 'scene', 'durationSeconds'].includes(field)" shadow="never" class="shot-form__section">
-        <template #header><div class="shot-form__section-heading"><strong>基本信息</strong><span>{{ identityEditable ? '确定镜头归属与编号' : '已有制作目录，编号和场次已冻结' }}</span></div></template>
+        <template #header><div class="shot-form__section-heading"><strong>基本信息</strong><span>{{ !isEdit ? '同一场次的镜头号不能重复，时长可稍后填写' : identityEditable ? '确定镜头归属与编号' : '已有制作目录，编号和场次已冻结' }}</span></div></template>
       <div class="shot-form__grid shot-form__grid--identity">
-        <el-form-item v-if="shows('scene')" label="所属集" prop="episodeId" required><el-select v-model="form.episodeId" class="sg-select" placeholder="请选择集" :disabled="!identityEditable || busy"><el-option label="请选择集" value="" /><el-option v-for="episode in episodes" :key="episode.episodeId" :label="`${episode.episodeCode} ${episode.episodeName || ''}`" :value="String(episode.episodeId)" /></el-select></el-form-item>
-        <el-form-item v-if="shows('scene')" label="所属场次" prop="sceneId" required><el-select v-model="form.sceneId" class="sg-select" :placeholder="scenesLoading ? '正在加载…' : '请选择场次'" :disabled="!identityEditable || scenesLoading || busy" @change="changeScene"><el-option :label="scenesLoading ? '正在加载…' : '请选择场次'" value="" /><el-option v-for="scene in scenes" :key="scene.sceneId" :label="`${scene.sceneCode} ${scene.sceneName || ''}`" :value="String(scene.sceneId)" /></el-select></el-form-item>
+        <el-form-item v-if="shows('scene')" label="所属集" prop="episodeId" required><el-select v-model="form.episodeId" class="sg-select" placeholder="请选择集" :disabled="!identityEditable || busy"><el-option label="请选择集" value="" /><el-option v-for="episode in episodes" :key="episode.episodeId" :label="isEdit ? `${episode.episodeCode} ${episode.episodeName || ''}` : `${episodeTitle(episode)}（${episode.episodeCode}）`" :value="String(episode.episodeId)" /></el-select></el-form-item>
+        <el-form-item v-if="shows('scene')" label="所属场次" prop="sceneId" required><el-select v-model="form.sceneId" class="sg-select" :placeholder="scenesLoading ? '正在加载…' : '请选择场次'" :disabled="!identityEditable || !form.episodeId || scenesLoading || busy" @change="changeScene"><el-option :label="scenesLoading ? '正在加载…' : '请选择场次'" value="" /><el-option v-for="scene in scenes" :key="scene.sceneId" :label="isEdit ? `${scene.sceneCode} ${scene.sceneName || ''}` : `${sceneTitle(scene)}（${scene.sceneCode}）`" :value="String(scene.sceneId)" /></el-select></el-form-item>
         <el-form-item v-if="shows('shotNo') || field === 'scene'" label="镜头号" prop="shotNo" required>
           <template #label>
             <span class="shot-form__label-help">镜头号<el-tooltip v-if="!isEdit" placement="top" :show-after="200" content="镜头号可跳号，无需从 0001 开始，同场次不可重复；显示时自动补齐至少四位，创建不会改变其他镜头编号。"><el-icon tabindex="0" aria-label="镜头号填写说明" class="shot-form__help-icon"><QuestionFilled /></el-icon></el-tooltip></span>
@@ -285,6 +323,18 @@ onBeforeUnmount(() => {
           <el-input v-model="form.shotNo" inputmode="numeric" maxlength="9" placeholder="例如：0010、0030" :disabled="!identityEditable || !form.sceneId || busy" @keyup.enter="submit" /></el-form-item>
         <el-form-item v-if="shows('durationSeconds')" label="时长（秒）" prop="durationSeconds"><el-input-number v-model="form.durationSeconds" :min="0" :step="0.001" :precision="3" controls-position="right" :disabled="busy" /></el-form-item>
       </div>
+      <section v-if="!isEdit" class="shot-location" aria-live="polite">
+        <span v-if="!episodes.length">请先新建集，再添加场次和镜头。</span>
+        <span v-else-if="!currentEpisode">请选择镜头所属的集和场次</span>
+        <span v-else-if="scenesLoading">正在加载场次…</span>
+        <span v-else-if="!scenes.length && !requestError">本集还没有场次，请先新建场次。</span>
+        <template v-else>
+          <span>镜头位置预览</span>
+          <div>{{ episodeTitle(currentEpisode) }}</div>
+          <div class="shot-location__scene">{{ currentScene ? sceneTitle(currentScene) : '请选择场次' }}</div>
+          <strong v-if="currentScene" :class="{ 'is-duplicate': duplicate }">{{ shotCode ? `镜头 ${shotCode}` : '请填写镜头号' }}{{ duplicate ? ' 已存在，请换一个编号' : '' }}</strong>
+        </template>
+      </section>
       </el-card>
       <el-card v-if="shows('description')" shadow="never" class="shot-form__section shot-form__section--content">
         <template #header><div class="shot-form__section-heading"><strong>制作内容</strong><span>选填，可在制作过程中补充</span></div></template>
@@ -327,6 +377,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.shot-location{display:grid;gap:5px;margin-top:22px;padding:12px 16px;background:var(--sg-surface-soft);border:1px solid var(--sg-border);border-radius:10px;font-size:14px;overflow-wrap:anywhere}
+.shot-location span{color:var(--sg-text-secondary);font-size:13px}
+.shot-location__scene,.shot-location strong{margin-left:8px;padding-left:16px;border-left:1px solid var(--sg-border)}
+.shot-location strong{margin-left:24px;color:var(--el-color-primary)}
+.shot-location .is-duplicate{color:var(--el-color-danger)}
+
 .shot-form__inline-title { display: block; margin-bottom: 12px; color: var(--sg-text); }
 .shot-form--inline { max-height: 65vh; overflow: auto; }
 .shot-form--inline .shot-form__grid { grid-template-columns: 1fr; gap: 12px; }

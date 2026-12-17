@@ -1,8 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { ElButton, ElDatePicker, ElDropdown, ElInput, ElSelect } from 'element-plus'
+import { ElButton, ElCheckbox, ElDialog, ElDatePicker, ElDropdown, ElInput, ElSelect } from 'element-plus'
 import AppLayout from '@/layout/AppLayout.vue'
-import { deleteEpisode, deleteScene, updateEpisode, getEpisodePage, getScenePage, listShotAssignees } from '@/api/shot-grid/shots'
+import { deleteEpisode, deleteScene, forceDeleteScene, updateEpisode, getEpisodePage, getScenePage, listShotAssignees } from '@/api/shot-grid/shots'
 import { getProjectDetail } from '@/api/shot-grid/projects'
 import { createPinia, setActivePinia } from 'pinia'
 import Cookies from 'js-cookie'
@@ -21,7 +21,7 @@ vi.mock('@/api/platform/auth', () => ({
   logout: vi.fn()
 }))
 vi.mock('@/components/search/GlobalSearchDialog.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('@/api/shot-grid/shots', () => ({ deleteEpisode: vi.fn(), deleteScene: vi.fn(), updateEpisode: vi.fn(), getEpisodePage: vi.fn(), getScenePage: vi.fn(), listShotAssignees: vi.fn() }))
+vi.mock('@/api/shot-grid/shots', () => ({ deleteEpisode: vi.fn(), deleteScene: vi.fn(), forceDeleteScene: vi.fn(), updateEpisode: vi.fn(), getEpisodePage: vi.fn(), getScenePage: vi.fn(), listShotAssignees: vi.fn() }))
 vi.mock('@/api/shot-grid/projects', () => ({ getProjectDetail: vi.fn() }))
 vi.mock('@/api/shot-grid/navigation', () => ({ getShotGridNavigation: vi.fn() }))
 
@@ -389,8 +389,16 @@ it('从集菜单改名并删除，失败时保留集与提示，成功时清理�
     await click('查看场内镜头')
     expect(session.workspaceFilters).toMatchObject({ episodeId: '2', sceneId: '4' })
     expect(session.episodeChange.action).toBe('viewShots')
+    expect(document.body.textContent).not.toContain('强制删除场次及全部镜头')
+    session.permissions.push('shotgrid:shot:forceDelete')
     await wrapper.get('[aria-label="删除场次 开场"]').trigger('click')
-    await click('确认删除')
+    await flushPromises()
+    await wrapper.getComponent(ElDialog).getComponent(ElCheckbox).get('input').setValue(true)
+    await click('确认强制删除')
+    expect(forceDeleteScene).not.toHaveBeenCalled()
+    await wrapper.getComponent(ElInput).get('textarea').setValue(' 误建 ')
+    await click('确认强制删除')
+    expect(forceDeleteScene).toHaveBeenCalledWith('7', 4, { lockVersion: 0, reason: '误建' })
     expect(deleteScene).toHaveBeenCalledWith('7', 4, { lockVersion: 0 })
     expect(wrapper.find('[aria-label="删除场次 开场"]').exists()).toBe(false)
     wrapper.getComponent(ElDropdown).vm.$emit('command', 'delete')

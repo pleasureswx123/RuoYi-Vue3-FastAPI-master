@@ -13,7 +13,7 @@ from module_shot_grid.entity.vo.common_vo import ShotGridApiModel
 
 VersionSubmissionStatus = Literal['pending', 'publishing', 'published', 'committing', 'committed', 'failed']
 VersionSubmissionTaskKind = Literal['shot_video', 'asset_image']
-VersionSubmissionFileExtension = Literal['mp4', 'mov', 'jpg', 'png']
+VersionSubmissionFileExtension = Literal['mp4', 'mov', 'jpg', 'png', 'psd']
 MAX_CLIENT_FILE_KEY_LENGTH = 100
 MAX_GENERATION_PROMPT_LENGTH = 10_000
 

@@ -29,6 +29,7 @@ from module_shot_grid.entity.do.target_purge_do import ShotGridTargetPurge
 from module_shot_grid.entity.do.task_do import ShotGridTask
 from module_shot_grid.entity.do.version_do import ShotGridMediaDerivation, ShotGridVersion, ShotGridVersionSubmission
 from module_shot_grid.entity.vo.asset_crud_vo import ShotGridAssetBatchForceDeleteModel
+from module_shot_grid.entity.vo.episode_scene_vo import ShotGridSceneForceDeleteModel
 from module_shot_grid.entity.vo.shot_crud_vo import ShotGridShotBatchForceDeleteModel
 from module_shot_grid.exceptions import ShotGridDomainException
 from module_shot_grid.service.force_delete_service import ShotGridForceDeleteService
@@ -406,3 +407,67 @@ async def test_failed_cleanup_retry_is_scoped_and_cannot_repeat(pg_sessions: Any
         assert retried.purge_status == 'pending'
         with pytest.raises(ShotGridDomainException, match='不能重试'):
             await ShotGridTargetPurgeService.retry(db, PROJECT_ID, purge_id, user, access)
+
+
+async def test_force_scene_reuse_and_isolation(pg_sessions: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    removed_count, adjacent_no = 2, 3
+    async with pg_sessions() as db:
+        db.add(ShotGridEpisode(episode_id=940, project_id=PROJECT_ID, episode_no=1, storage_dir_name='EP001'))
+        await db.flush()
+        for n in (2, 3):
+            db.add(ShotGridScene(scene_id=940 + n, project_id=PROJECT_ID, episode_id=940, scene_no=n))
+        await db.flush()
+        for n in (1, 2, 3):
+            db.add(
+                ShotGridShot(
+                    shot_id=950 + n,
+                    project_id=PROJECT_ID,
+                    episode_id=940,
+                    scene_id=942 if n < adjacent_no else 943,
+                    shot_no=n,
+                    sort_order=n * 10,
+                    description='测试镜头',
+                    lifecycle_status='archived' if n == removed_count else 'active',
+                )
+            )
+        await db.flush()
+        db.add(
+            ShotGridTask(
+                task_id=960,
+                project_id=PROJECT_ID,
+                shot_id=951,
+                task_name='镜头任务',
+                task_kind='shot_video',
+                assignee_user_id=CREATOR_ID,
+                task_status='completed',
+            )
+        )
+        await db.commit()
+        perms = ['shotgrid:shot:forceDelete', 'shotgrid:scene:archive']
+        user = _user(permissions=perms)
+        command = ShotGridSceneForceDeleteModel(lockVersion=0, reason='误建')
+        for denied in (_user(CREATOR_ID, perms), _user(permissions=perms[:1])):
+            access = await ShotGridProjectAccessService.resolve_access(db, denied, PROJECT_ID)
+            with pytest.raises(ShotGridDomainException):
+                await ShotGridForceDeleteService.delete_scene(db, PROJECT_ID, 942, command, denied, access)
+        access = await ShotGridProjectAccessService.resolve_access(db, user, PROJECT_ID)
+        with pytest.raises(ShotGridDomainException):
+            await ShotGridForceDeleteService.delete_scene(
+                db, PROJECT_ID, 942, command.model_copy(update={'lock_version': 1}), user, access
+            )
+        with monkeypatch.context() as patch:
+            patch.setattr(ShotGridProjectAuditDao, 'add_success_log', AsyncMock(side_effect=RuntimeError('审计失败')))
+            with pytest.raises(RuntimeError, match='审计失败'):
+                await ShotGridForceDeleteService.delete_scene(db, PROJECT_ID, 942, command, user, access)
+        assert await db.get(ShotGridTask, 960) is not None
+        assert await db.get(ShotGridScene, 942) is not None
+        assert list(await db.scalars(select(ShotGridTargetPurge))) == []
+        result = await ShotGridForceDeleteService.delete_scene(db, PROJECT_ID, 942, command, user, access)
+        assert result['deletedCount'] == removed_count
+        assert await db.get(ShotGridTask, 960) is None
+        assert await db.get(ShotGridScene, 942) is None
+        assert (await db.get(ShotGridShot, 953)).shot_no == adjacent_no
+        assert (await db.get(ShotGridScene, 943)).scene_no == adjacent_no
+        assert len(list(await db.scalars(select(ShotGridTargetPurge)))) == removed_count
+        db.add(ShotGridScene(scene_id=944, project_id=PROJECT_ID, episode_id=940, scene_no=2))
+        await db.commit()

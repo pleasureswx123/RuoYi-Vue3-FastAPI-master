@@ -1,4 +1,5 @@
 <script setup>
+import { isPsdSource } from '@/components/version/versionPresentation'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Aim, Brush, Crop, Delete, EditPen, TopRight, VideoPlay } from '@element-plus/icons-vue'
@@ -59,7 +60,8 @@ const originalFile = version => version?.files?.find(file => file.isPrimary && f
   || version?.files?.find(file => file.role === 'review_media')
 const thumbnailFile = version => version?.files?.find(file => file.role === 'thumbnail')
 const versionOrder = version => Number(version?.versionNo ?? String(version?.versionNumber || '').match(/\d+/)?.[0] ?? 0)
-const mediaKind = file => String(file?.contentType || '').startsWith('video/') ? 'video'
+const mediaKind = file => isPsdSource(file) ? 'unsupported'
+  : String(file?.contentType || '').startsWith('video/') ? 'video'
   : String(file?.contentType || '').startsWith('image/') ? 'image' : 'unsupported'
 const currentMediaKey = computed(() => [
   props.version?.versionId,
@@ -152,6 +154,10 @@ async function loadMedia(version, target, controller, expectedGeneration) {
     return
   }
   target.file = file
+  if (isPsdSource(file)) {
+    target.state = 'unsupported'
+    return
+  }
   target.state = 'loading'
   try {
     if (mediaKind(file) === 'video') {

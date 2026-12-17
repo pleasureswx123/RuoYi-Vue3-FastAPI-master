@@ -285,7 +285,7 @@ defineExpose({ canLeave, reload, dirty, previewApproved })
 <template>
   <section class="shot-sidebar" :aria-label="`${entityLabel}侧边栏内容`">
     <div v-if="shot" class="shot-sidebar__identity">{{ isAsset ? `${asset.assetName} / ${shot.productionItem || '未命名分项'}` : `${shot.episodeCode} / ${shot.sceneCode} / ${shot.shotCode}` }}</div>
-    <el-button v-if="isAsset && task?.allowedActions?.includes('version.add')" type="primary" size="small" @click="emit('work', taskId)">提交成果</el-button>
+    <el-button v-if="task?.allowedActions?.includes('version.add')" type="primary" size="small" @click="emit('work', taskId)">提交成果</el-button>
     <el-skeleton v-if="loading" :rows="5" animated />
     <el-alert v-else-if="error" :title="error" type="error" :closable="false"><el-button @click="reload">重新加载</el-button></el-alert>
     <el-tabs v-else v-model="tab" stretch class="shot-sidebar__tabs">

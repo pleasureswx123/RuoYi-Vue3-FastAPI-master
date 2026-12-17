@@ -3,6 +3,7 @@ from datetime import datetime
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import HTTPException
 from pydantic_validation_decorator import FieldValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from exceptions.exception import (
     AuthException,
@@ -102,6 +103,17 @@ def handle_exception(app: FastAPI) -> None:
         return JSONResponse(
             content=jsonable_encoder({'code': exc.status_code, 'msg': exc.detail}), status_code=exc.status_code
         )
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_exception_handler(request: Request, exc: SQLAlchemyError) -> Response:
+        # 数据库原始异常可能含查询参数和业务行内容，仅记录诊断类型与路由模板。
+        route = getattr(request.scope.get('route'), 'path', '')
+        sqlstate = getattr(getattr(exc, 'orig', None), 'sqlstate', None)
+        logger.error(f'数据库操作异常 {request.method} {route} {type(exc).__name__} SQLSTATE={sqlstate}')
+        message = '数据操作失败，请刷新后核对结果。若问题持续，请联系管理员。'
+        if sqlstate in {'42703', '42P01'}:
+            message = '当前功能所需的数据库结构不完整，请联系管理员检查数据库升级。'
+        return ResponseUtil.error(msg=message)
 
     # 处理其他异常
     @app.exception_handler(Exception)

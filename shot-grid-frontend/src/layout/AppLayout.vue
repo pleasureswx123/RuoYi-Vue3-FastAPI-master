@@ -1,5 +1,7 @@
 <script setup>
 import EpisodeActionDialog from '@/views/shot/components/EpisodeActionDialog.vue'
+import { useShotPurgeNotifications } from '@/components/useShotPurgeNotifications'
+import { episodeTitle } from '@/views/shot/shotPresentation'
 import { myProjectRoles } from '@/views/project/projectPresentation'
 import FeedbackNotification from '@/components/FeedbackNotification.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
@@ -36,6 +38,7 @@ function checkDesktopUpdate() {
 }
 const router = useRouter()
 const sessionStore = useSessionStore()
+useShotPurgeNotifications(sessionStore)
 const inbox = useFeedbackInbox()
 const collapsed = ref(typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 820px)').matches)
 const searchVisible = ref(false)
@@ -133,6 +136,7 @@ async function showChildren() {
 function episodeSaved(change) {
   episodeAction.value = null
   if (String(change.projectId) !== sessionStore.activeProjectId) return
+  if (change.purges?.length) sessionStore.pendingShotPurges.push(...change.purges.map(row => row.purgeId))
   sessionStore.episodeChange = change
 }
 watch(() => sessionStore.activeProjectId, () => { episodeAction.value = null })
@@ -392,7 +396,7 @@ onBeforeUnmount(() => {
               <el-menu-item index="shots:all" @click="selectShotScope()">全部镜头</el-menu-item>
               <el-sub-menu v-for="episode in episodes" :key="episode.episodeId" :index="`episode:${episode.episodeId}`">
                 <template #title>
-                  <span class="episode-nav-name" :title="episode.episodeName">{{ episode.episodeName || `第 ${episode.episodeNo} 集` }}</span>
+                  <span class="episode-nav-name" :title="episode.episodeName">{{ episodeTitle(episode) }}</span>
                   <span v-if="canManageEpisodes && (hasPermission('shotgrid:episode:edit') || hasPermission('shotgrid:episode:archive'))" class="episode-nav-actions" @click.stop @keydown.stop>
                     <el-dropdown trigger="click" @command="action => openEpisodeAction(action, episode)">
                       <el-button text size="small" :aria-label="`管理集 ${episode.episodeName || episode.episodeCode}`">⋯</el-button>
@@ -505,7 +509,7 @@ onBeforeUnmount(() => {
 
       <el-main class="app-content">
         <FeedbackNotification />
-        <EpisodeActionDialog v-if="episodeAction" :target="episodeAction" :can-view-children="hasPermission(episodeAction.scene ? 'shotgrid:shot:list' : 'shotgrid:scene:list')" @children="showChildren" @close="episodeAction = null" @saved="episodeSaved" @stale="loadWorkspaceCatalog" />
+        <EpisodeActionDialog v-if="episodeAction" :target="episodeAction" :can-force-delete="canManageEpisodes && myProjectRoles(activeProject).includes('director') && hasPermission('shotgrid:scene:archive') && hasPermission('shotgrid:shot:forceDelete')" :can-view-children="hasPermission(episodeAction.scene ? 'shotgrid:shot:list' : 'shotgrid:scene:list')" @children="showChildren" @close="episodeAction = null" @saved="episodeSaved" @stale="loadWorkspaceCatalog" />
         <router-view :key="workspaceKey" />
       </el-main>
     </el-container>

@@ -1,3 +1,6 @@
+import { effectScope, nextTick, reactive } from 'vue'
+import { ElMessage } from 'element-plus'
+import { useShotPurgeNotifications } from '@/components/useShotPurgeNotifications'
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import TargetPurgeStatus from '@/components/TargetPurgeStatus.vue'
@@ -8,6 +11,21 @@ let wrapper
 const row = { purgeId: 1, targetLabel: '0010', purgeStatus: 'pending', canRetry: false }
 afterEach(() => { wrapper?.unmount(); vi.clearAllMocks(); vi.useRealTimers() })
 describe('永久清理页面状态', () => {
+  it.each([['failed', true, 'error'], ['pending', false, 'warning'], ['succeeded', true, 'success']])('仅通知本次清理结果 %s', async (purgeStatus, workerEnabled, method) => {
+    vi.useFakeTimers()
+    const scope = effectScope()
+    const notify = vi.spyOn(ElMessage, method).mockImplementation(() => {})
+    const session = reactive({ activeProjectId: '8', pendingShotPurges: [] })
+    listTargetPurges.mockResolvedValue({ rows: [{ ...row, purgeStatus, workerEnabled }], total: 1 })
+    try {
+      scope.run(() => useShotPurgeNotifications(session))
+      session.pendingShotPurges.push(1)
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(1600)
+      expect(notify).toHaveBeenCalledTimes(1)
+      expect(session.pendingShotPurges).toEqual([])
+    } finally { scope.stop(); notify.mockRestore() }
+  })
   it('刷新页面恢复未完成记录，清理完成后停止轮询', async () => {
     vi.useFakeTimers()
     listTargetPurges.mockResolvedValueOnce({ rows: [row], total: 1 }).mockResolvedValue({ rows: [], total: 0 })

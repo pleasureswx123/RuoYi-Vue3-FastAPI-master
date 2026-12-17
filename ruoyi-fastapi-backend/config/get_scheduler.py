@@ -121,6 +121,7 @@ class SchedulerUtil:
     _application_lock_renewal_task: asyncio.Task | None = None
     _redis: aioredis.Redis | None = None
     _job_update_time_cache: dict[str, datetime | None] = {}
+    _storage_wakeup = 'shot-grid:storage:wakeup'
     _sync_channel: str = 'scheduler:sync:request'
     _sync_listener_task: asyncio.Task | None = None
     _lock_lost_task: asyncio.Task | None = None
@@ -677,6 +678,19 @@ class SchedulerUtil:
         cls._job_update_time_cache.pop(job_id, None)
 
     @classmethod
+    async def wake_storage_outbox(cls) -> None:
+        """提交后提前唤醒已有任务；通知失败仍由定时轮询接管。"""
+        try:
+            if cls._get_shot_grid_storage_worker_config() is None:
+                return
+            if cls.is_application_leader():
+                scheduler.modify_job(cls._shot_grid_storage_job_id, next_run_time=datetime.now(scheduler.timezone))
+            elif cls._redis:
+                await asyncio.wait_for(cls._redis.publish(cls._sync_channel, cls._storage_wakeup), timeout=1)
+        except Exception:
+            logger.warning('NAS 清理通知未送达，等待下一轮定时任务')
+
+    @classmethod
     async def request_scheduler_sync(cls) -> None:
         """
         请求调度器同步任务状态
@@ -855,7 +869,10 @@ class SchedulerUtil:
                         continue
                     if message.get('type') != 'message':
                         continue
-                    await cls.request_scheduler_sync()
+                    if message.get('data') in (cls._storage_wakeup, cls._storage_wakeup.encode()):
+                        await cls.wake_storage_outbox()
+                    else:
+                        await cls.request_scheduler_sync()
             except asyncio.CancelledError:
                 await pubsub.unsubscribe(cls._sync_channel)
                 await pubsub.close()

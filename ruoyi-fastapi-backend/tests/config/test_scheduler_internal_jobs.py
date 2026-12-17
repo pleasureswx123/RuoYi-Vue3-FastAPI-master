@@ -400,3 +400,28 @@ async def test_real_asyncio_scheduler_shutdown_drains_active_storage_job() -> No
         SchedulerUtil._is_closing = original_state['is_closing']
         SchedulerUtil._is_leader = original_state['is_leader']
         SchedulerUtil._redis = original_state['redis']
+
+
+@pytest.mark.asyncio
+async def test_cleanup_wakeup_respects_switch_and_leader(monkeypatch: pytest.MonkeyPatch) -> None:
+    redis = SimpleNamespace(publish=AsyncMock())
+    monkeypatch.setattr(SchedulerUtil, '_redis', redis)
+    monkeypatch.setattr(SchedulerUtil, '_is_leader', False)
+    with (
+        patch('config.get_scheduler.scheduler') as jobs,
+        patch.object(SchedulerUtil, '_get_shot_grid_storage_worker_config', return_value=None) as config,
+    ):
+        await SchedulerUtil.wake_storage_outbox()
+        redis.publish.assert_not_awaited()
+        config.return_value = SimpleNamespace(enabled=True)
+        await SchedulerUtil.wake_storage_outbox()
+        redis.publish.assert_awaited_once_with(SchedulerUtil._sync_channel, SchedulerUtil._storage_wakeup)
+        jobs.modify_job.assert_not_called()
+        monkeypatch.setattr(SchedulerUtil, '_is_leader', True)
+        jobs.timezone = UTC
+        await SchedulerUtil.wake_storage_outbox()
+        jobs.modify_job.assert_called_once_with(
+            SchedulerUtil._shot_grid_storage_job_id, next_run_time=jobs.modify_job.call_args.kwargs['next_run_time']
+        )
+        jobs.modify_job.side_effect = RuntimeError('任务尚未注册')
+        await SchedulerUtil.wake_storage_outbox()

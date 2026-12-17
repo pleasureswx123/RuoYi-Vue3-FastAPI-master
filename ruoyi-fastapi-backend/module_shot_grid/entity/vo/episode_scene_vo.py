@@ -80,6 +80,15 @@ class ShotGridArchiveModel(ShotGridLockVersionModel):
     model_config = ConfigDict(extra='forbid')
 
 
+class ShotGridSceneForceDeleteModel(ShotGridArchiveModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator('reason', mode='before')
+    @classmethod
+    def normalize_reason(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
 class ShotGridEpisodeModel(ShotGridApiModel):
     """集详情和列表项。"""
 

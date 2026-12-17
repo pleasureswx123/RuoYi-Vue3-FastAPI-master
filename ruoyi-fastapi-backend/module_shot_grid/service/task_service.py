@@ -1268,6 +1268,12 @@ class ShotGridTaskService:
         constraint = ShotGridProjectService._constraint_name(exc)
         if constraint in {'uk_sg_task_shot', 'uk_sg_task_asset_item'}:
             return shot_grid_error(409, 'SG_TASK_ALREADY_EXISTS', '目标已经存在正式任务')
+        if constraint == 'ck_sg_task_additional_assignees':
+            return shot_grid_error(
+                422,
+                'SG_TASK_ASSIGNEES_INVALID',
+                '无法保存制作人名单，请检查是否重复选择。若名单无误，请联系管理员检查多人分配配置。',
+            )
         if constraint == 'fk_sg_task_assignee_member':
             return shot_grid_error(422, 'SG_TASK_ASSIGNEE_INVALID', '制作人不是有效项目成员')
         return None

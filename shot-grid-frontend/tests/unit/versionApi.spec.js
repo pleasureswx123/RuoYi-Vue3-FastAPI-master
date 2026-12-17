@@ -24,13 +24,13 @@ describe('版本 API 真实契约', () => {
     const file = new File(['media'], '镜头.mov', { type: 'video/quicktime' })
     const signal = new AbortController().signal
     const onUploadProgress = vi.fn()
-    uploadProtectedVersionFile(file, { signal, onUploadProgress })
+    uploadProtectedVersionFile(file, { taskId: 31, signal, onUploadProgress })
 
     const config = request.mock.calls[0][0]
     expect(config).toMatchObject({
-      url: '/common/files/upload',
+      url: '/shot-grid/tasks/31/version-files',
       method: 'post',
-      timeout: 120_000,
+      timeout: 3_600_000,
       signal,
       silentError: true,
       headers: { 'Content-Type': 'multipart/form-data', repeatSubmit: false },
@@ -55,7 +55,7 @@ describe('版本 API 真实契约', () => {
       data: payload,
       headers: { 'X-Idempotency-Key': 'version-31:key-1', repeatSubmit: false },
       signal,
-      timeout: 120_000,
+      timeout: 900_000,
       silentError: true
     })
     expect(() => createVersionSubmission(31, payload, ' ')).toThrow('幂等键长度')

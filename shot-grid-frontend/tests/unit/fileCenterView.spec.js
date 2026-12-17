@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { listTargetPurges, retryTargetPurge } from '@/api/shot-grid/targetPurges'
 import { getProjectFilePage } from '@/api/shot-grid/files'
 import { getProjectDetail } from '@/api/shot-grid/projects'
 import { downloadProtectedVersionFile } from '@/api/shot-grid/versions'
@@ -11,6 +12,7 @@ import { copyTextToClipboard } from '@/utils/clipboard'
 import FileCenterView from '@/views/file/FileCenterView.vue'
 import { setElSelectValue } from '../helpers/elementPlus'
 
+vi.mock('@/api/shot-grid/targetPurges', () => ({ listTargetPurges: vi.fn(), retryTargetPurge: vi.fn() }))
 vi.mock('@/api/shot-grid/files', () => ({ getProjectFilePage: vi.fn() }))
 vi.mock('@/api/shot-grid/projects', () => ({
   assertPositiveId: value => Number(value),
@@ -78,6 +80,26 @@ describe('文件与 NAS 一级页', () => {
     getProjectFilePage.mockResolvedValue({ rows: [file], total: 1 })
     downloadProtectedVersionFile.mockResolvedValue(new Blob(['file']))
     copyTextToClipboard.mockResolvedValue(true)
+  })
+
+  it('管理人按需查看镜头清理记录并重试失败项', async () => {
+    const row = { purgeId: 4, targetKind: 'shot', targetLabel: '10', purgeStatus: 'failed', canRetry: true, lastErrorMessage: '文件被占用' }
+    listTargetPurges.mockResolvedValueOnce({ rows: [row], total: 1 }).mockResolvedValue({ rows: [{ ...row, purgeStatus: 'succeeded', canRetry: false }], total: 1 })
+    const wrapper = await mountView(['shotgrid:storage:path', 'shotgrid:shot:forceDelete'])
+    try {
+      const click = async label => {
+        await wrapper.findAllComponents(ElButton).find(button => button.text() === label).trigger('click')
+        await flushPromises()
+      }
+      expect(listTargetPurges).not.toHaveBeenCalled()
+      await click('镜头清理记录')
+      expect(listTargetPurges).toHaveBeenCalledWith('8', expect.objectContaining({ unfinishedOnly: false }), expect.any(AbortSignal))
+      expect(document.body.textContent).toContain('镜头 0010')
+      expect(document.body.textContent).toContain('文件被占用')
+      await click('重试清理')
+      expect(retryTargetPurge).toHaveBeenCalledWith('8', 4)
+      expect(document.body.textContent).toContain('清理完成')
+    } finally { wrapper.unmount() }
   })
 
   it('按项目读取可追溯正式版本文件并展示 NAS 相对路径', async () => {

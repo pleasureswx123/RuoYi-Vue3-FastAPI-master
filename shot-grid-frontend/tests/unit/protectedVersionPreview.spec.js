@@ -36,6 +36,19 @@ describe('受保护版本预览', () => {
     createVersionPlaybackTicket.mockResolvedValue({ data: { playbackUrl: '/shot-grid/playback/ticket' } })
   })
 
+  it('PSD 原件不直接加载，生成代理图后可以预览', async () => {
+    const source = { fileId: imageFileId, role: 'review_media', contentType: 'image/vnd.adobe.photoshop', businessFileName: '原稿.psd' }
+    const wrapper = mount(ProtectedVersionPreview, { ...mountOptions, props: { version: version(source), canPreview: true } })
+    await flushPromises()
+    expect(downloadProtectedVersionFile).not.toHaveBeenCalled()
+    const proxy = { ...source, fileId: videoFileId, role: 'proxy_media', contentType: 'image/jpeg' }
+    await wrapper.setProps({ version: version(source, { files: [source, proxy], mediaDerivationStatus: 'ready' }) })
+    await flushPromises()
+    expect(downloadProtectedVersionFile).toHaveBeenCalledWith(7, videoFileId, expect.anything())
+    expect(wrapper.find('img').attributes('src')).toBe('blob:version-preview')
+    wrapper.unmount()
+  })
+
   it('通过受保护文件接口直接预览主审核图片并在卸载时释放 URL', async () => {
     const file = { fileId: imageFileId, role: 'review_media', isPrimary: true, contentType: 'image/jpeg', businessFileName: 'V001.jpg' }
     const wrapper = mount(ProtectedVersionPreview, { ...mountOptions, props: { version: version(file), canPreview: true } })

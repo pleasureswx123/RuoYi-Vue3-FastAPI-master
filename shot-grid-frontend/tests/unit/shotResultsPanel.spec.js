@@ -175,6 +175,21 @@ describe('镜头三页签侧栏', () => {
       expect(document.body.textContent).toContain('共同反馈（适用于全部所选镜头）')
     } finally { wrapper.unmount() }
   })
+  it('没有成果时可进入当前镜头任务提交，切到无提交权限的镜头后隐藏入口', async () => {
+    getTaskVersions.mockResolvedValue({ rows: [], total: 0, hasNext: false })
+    const wrapper = await mountPanel()
+    try {
+      const submit = () => wrapper.findAllComponents(ElButton).find(button => button.text() === '提交成果')
+      expect(wrapper.text()).toContain('这个镜头还没有提交成果')
+      await submit().trigger('click')
+      expect(wrapper.emitted('work')).toEqual([[71]])
+      getShotDetail.mockResolvedValue({ data: { ...shot, shotId: 42, taskId: 72 } })
+      getTaskDetail.mockResolvedValue({ data: { ...task, taskId: 72, target: { targetType: 'shot', shotId: 42 }, allowedActions: [] } })
+      await wrapper.setProps({ shotId: 42 })
+      await flushPromises()
+      expect(submit()).toBeUndefined()
+    } finally { wrapper.unmount() }
+  })
   it('只展示三个页签，成果日期和内容可见，按需预览且不出现旧操作', async () => {
     const wrapper = await mountPanel()
     try {
@@ -182,7 +197,8 @@ describe('镜头三页签侧栏', () => {
       expect(wrapper.text()).toContain('第 2 轮成果')
       expect(wrapper.text()).toContain('2026/10/29')
       expect(wrapper.text()).toContain('在文件资源管理器中打开')
-      expect(wrapper.text()).not.toMatch(/文件夹帮助|提交成果|提示词/)
+      expect(wrapper.text()).not.toMatch(/文件夹帮助|提示词/)
+      expect(wrapper.text()).toContain('提交成果')
       expect(wrapper.findComponent({ name: 'ProtectedVersionPreview' }).exists()).toBe(false)
       await wrapper.find('[aria-label="预览候选 V002_01"]').trigger('click')
       await flushPromises()

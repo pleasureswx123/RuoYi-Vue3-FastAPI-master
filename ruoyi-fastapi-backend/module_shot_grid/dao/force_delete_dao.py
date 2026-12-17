@@ -22,6 +22,17 @@ class ShotGridForceDeleteDao:
     """调用方必须已持有项目协调锁。"""
 
     @staticmethod
+    async def lock_scene_shots(db: AsyncSession, project_id: int, scene_id: int) -> list[ShotGridShot]:
+        return list(
+            await db.scalars(
+                select(ShotGridShot)
+                .where(ShotGridShot.project_id == project_id, ShotGridShot.scene_id == scene_id)
+                .order_by(ShotGridShot.shot_id)
+                .with_for_update()
+            )
+        )
+
+    @staticmethod
     async def delete_targets_permanently(
         db: AsyncSession,
         project_id: int,
@@ -31,6 +42,8 @@ class ShotGridForceDeleteDao:
         actor_id: int,
         reason: str,
         now: datetime,
+        *,
+        include_archived: bool = False,
     ) -> dict:
         """冻结清单、删除业务图与占用原路径必须在同一事务提交。"""
         if kind not in {'shot', 'asset'}:
@@ -56,7 +69,7 @@ class ShotGridForceDeleteDao:
         if len(targets) != len(expected):
             raise shot_grid_error(404, 'SG_TARGET_NOT_FOUND', '目标不存在、已删除或不属于当前项目')
         for row in targets:
-            if row.lifecycle_status != 'active':
+            if not include_archived and row.lifecycle_status != 'active':
                 raise shot_grid_error(409, 'SG_INVALID_STATE_TRANSITION', '目标已归档')
             if row.lock_version != expected[getattr(row, f'{kind}_id')]:
                 raise shot_grid_error(409, 'SG_OPTIMISTIC_LOCK_CONFLICT', '目标已被修改，请刷新后重试')
@@ -68,9 +81,11 @@ class ShotGridForceDeleteDao:
             await ShotGridTargetPurgeGraphDao.assert_targets_quiescent(db, graph)
             paths = await ShotGridTargetPurgeManifestDao.prepare_paths(db, graph)
             reserved = set(paths)
+            label = target.asset_name if kind == 'asset' else None
             if kind == 'shot':
                 episode = await db.get(ShotGridEpisode, target.episode_id)
                 scene = await db.get(ShotGridScene, target.scene_id)
+                label = f'第 {episode.episode_no} 集 · 场 {scene.scene_no} · 镜头 {target.shot_no:04d}'
                 reserved.add(f'VIDEO/{episode.storage_dir_name}/{scene.scene_no:03d}_{target.shot_no:04d}')
             if kind == 'asset':
                 reserved.add(f'ASSET/{target.asset_type}/{target.asset_name_key}')
@@ -80,7 +95,7 @@ class ShotGridForceDeleteDao:
                 project_id=project_id,
                 target_kind=kind,
                 target_id=target_id,
-                target_label=target.asset_name if kind == 'asset' else str(target.shot_no),
+                target_label=label,
                 root_path_snapshot=context['root_path_snapshot'],
                 project_relative_path=context['project_relative_path'],
                 project_path_snapshot=context['project_path_snapshot'],

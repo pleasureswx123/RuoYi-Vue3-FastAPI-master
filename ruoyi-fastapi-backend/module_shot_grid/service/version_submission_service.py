@@ -12,8 +12,11 @@ from fastapi import Request
 from sqlalchemy import select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile
+from starlette.types import Message
 
 from common.enums import BusinessType
+from common.vo import CrudResponseModel
 from exceptions.exception import ServiceException
 from module_admin.dao.file_info_dao import FileInfoDao
 from module_admin.entity.do.file_do import SysFileInfo
@@ -55,6 +58,8 @@ from module_shot_grid.exceptions import ShotGridDomainException, shot_grid_error
 from module_shot_grid.service.playback_ticket_service import ShotGridPlaybackTicketService
 from module_shot_grid.service.project_access_service import ShotGridProjectAccessService
 from module_shot_grid.service.version_publish_path_adapter import (
+    PSD_CONTENT_TYPE,
+    PSD_HEADER,
     ShotGridVersionPublishPathAdapter,
     VersionPublishPathAdapterError,
 )
@@ -83,6 +88,66 @@ class ShotGridVersionSubmissionService:
     VERSION_REFERENCE_TYPE = 'shotgrid_version'
 
     @classmethod
+    async def require_upload_context(
+        cls, db: AsyncSession, task_id: int, current_user: CurrentUserModel
+    ) -> dict[str, Any]:
+        actor_id, _ = cls._actor(current_user)
+        project_id = await ShotGridVersionSubmissionDao.get_task_project_id(db, task_id)
+        if project_id is None:
+            raise shot_grid_error(404, 'SG_TASK_NOT_FOUND', '任务不存在或不可见')
+        access = await ShotGridProjectAccessService.resolve_access(db, current_user, project_id)
+        task_context = await cls._require_task_context(db, task_id, actor_id)
+        cls._require_submit_access(access, cls._task_access_view(task_context), actor_id)
+        cls._require_context_ready(task_context)
+        return task_context
+
+    @classmethod
+    async def upload_candidate(
+        cls, request: Request, db: AsyncSession, task_id: int, current_user: CurrentUserModel
+    ) -> CrudResponseModel:
+        """读取大文件前校验项目及制作人，接收文件期间不占用数据库事务。"""
+        context = await cls.require_upload_context(db, task_id, current_user)
+        kind = context['task_kind']
+        await db.rollback()
+        limit = SHOT_GRID_VERSION_SUBMISSION_CONFIG.file_limit(kind)
+        length = request.headers.get('content-length')
+        body_limit = limit + 1024**2
+        if length and length.isdecimal() and int(length) > body_limit:
+            raise shot_grid_error(413, 'SG_VERSION_FILE_TOO_LARGE', '上传请求超过当前任务的单文件上限')
+
+        # 分块请求可能没有 Content-Length，在解析表单的同时限制临时文件占用。
+        received = 0
+
+        async def limited_receive() -> Message:
+            nonlocal received
+            message = await request.receive()
+            received += len(message.get('body', b''))
+            if received > body_limit:
+                raise shot_grid_error(413, 'SG_VERSION_FILE_TOO_LARGE', '上传请求超过当前任务的单文件上限')
+            return message
+
+        bounded_request = Request(request.scope, limited_receive)
+        async with bounded_request.form(max_files=1, max_fields=0) as form:
+            file = form.get('file')
+            if not isinstance(file, UploadFile) or not file.size:
+                raise shot_grid_error(422, 'SG_VERSION_FILE_REQUIRED', '请选择非空的候选文件')
+            extension = cls._preflight_file_extension(kind, file.filename or '')
+            cls.check_candidate_size(kind, file.size)
+            if extension == 'psd':
+                if not ShotGridVersionPublishPathAdapter.is_psd_header(await file.read(PSD_HEADER.size)):
+                    raise shot_grid_error(422, 'SG_TASK_FILE_TYPE_INVALID', '文件不是有效的 PSD，请检查文件格式')
+                await file.seek(0)
+            return await CommonService.upload_service(
+                request,
+                db,
+                current_user,
+                file,
+                access_type='private',
+                private_size_limit=limit,
+                private_extra_types={'psd': PSD_CONTENT_TYPE} if extension == 'psd' else None,
+            )
+
+    @classmethod
     async def preflight_submission(
         cls,
         db: AsyncSession,
@@ -92,14 +157,7 @@ class ShotGridVersionSubmissionService:
     ) -> ShotGridVersionSubmissionPreflightResultModel:
         """在私有文件上传前只读校验所有无需读取文件即可确定的提交门禁。"""
 
-        actor_id, _ = cls._actor(current_user)
-        project_id = await ShotGridVersionSubmissionDao.get_task_project_id(db, task_id)
-        if project_id is None:
-            raise shot_grid_error(404, 'SG_TASK_NOT_FOUND', '任务不存在或不可见')
-        access = await ShotGridProjectAccessService.resolve_access(db, current_user, project_id)
-        task_context = await cls._require_task_context(db, task_id, actor_id)
-        cls._require_submit_access(access, cls._task_access_view(task_context), actor_id)
-        cls._require_context_ready(task_context)
+        task_context = await cls.require_upload_context(db, task_id, current_user)
         open_issues = await ShotGridVersionSubmissionDao.get_open_issue_identities(db, task_id)
         issue_snapshot_hash = cls._validate_issue_responses(
             task_status=str(task_context['task_status']),
@@ -121,6 +179,7 @@ class ShotGridVersionSubmissionService:
         candidate_results: list[ShotGridVersionSubmissionPreflightCandidateResultModel] = []
         for candidate_no, candidate in enumerate(command.candidates, start=first_candidate_no):
             extension = cls._preflight_file_extension(task_context['task_kind'], candidate.file_name)
+            cls.check_candidate_size(task_context['task_kind'], candidate.file_size)
             business_file_name = cls.build_business_file_name(
                 task_context,
                 version_no=version_no,
@@ -143,7 +202,7 @@ class ShotGridVersionSubmissionService:
             taskStatus=task_context['task_status'],
             candidates=candidate_results,
             maxCandidates=SHOT_GRID_VERSION_SUBMISSION_CONFIG.max_candidates,
-            maxFileSizeBytes=SHOT_GRID_VERSION_SUBMISSION_CONFIG.max_file_size_bytes,
+            maxFileSizeBytes=SHOT_GRID_VERSION_SUBMISSION_CONFIG.file_limit(task_context['task_kind']),
             maxBatchSizeBytes=SHOT_GRID_VERSION_SUBMISSION_CONFIG.max_batch_size_bytes,
             openIssueSnapshotHash=issue_snapshot_hash,
             allowedActions=['version.add'],
@@ -207,7 +266,9 @@ class ShotGridVersionSubmissionService:
             for candidate in command.candidates:
                 source_file = await FileInfoDao.get_file_info_by_id(db, candidate.file_id)
                 await cls._require_source_file_access(db, current_user, source_file, candidate.file_id)
+                cls.check_candidate_size(task_context['task_kind'], source_file.file_size)
                 inspection = await cls._inspect_source(adapter, source_file, task_context['task_kind'])
+                cls.check_candidate_size(task_context['task_kind'], inspection.file_size)
                 source_snapshots[candidate.file_id] = {
                     'inspection': inspection,
                     'storage_key': str(source_file.storage_key),
@@ -298,8 +359,6 @@ class ShotGridVersionSubmissionService:
             candidate_specs: list[dict[str, Any]] = []
             for candidate_no, candidate in enumerate(command.candidates, start=first_candidate_no):
                 inspection = source_snapshots[candidate.file_id]['inspection']
-                if inspection.file_size > SHOT_GRID_VERSION_SUBMISSION_CONFIG.max_file_size_bytes:
-                    raise shot_grid_error(422, 'SG_VERSION_FILE_TOO_LARGE', '候选文件超过单文件大小上限')
                 business_file_name = cls.build_business_file_name(
                     task_context,
                     version_no=version_no,
@@ -990,8 +1049,8 @@ class ShotGridVersionSubmissionService:
                 f'{format_shot_code(int(context["shot_no"]))}_{producer_code}_{version_segment}.{extension}'
             )
         elif context['task_kind'] == 'asset_image':
-            if extension not in {'jpg', 'png'}:
-                raise shot_grid_error(422, 'SG_TASK_FILE_TYPE_INVALID', '资产任务只允许JPG或PNG')
+            if extension not in {'jpg', 'png', 'psd'}:
+                raise shot_grid_error(422, 'SG_TASK_FILE_TYPE_INVALID', '资产任务只允许 JPG、PNG 或 PSD')
             production_item = cls._normalize_filename_segment(context.get('production_item'))
             if not production_item:
                 raise shot_grid_error(
@@ -1075,11 +1134,17 @@ class ShotGridVersionSubmissionService:
         return str(PureWindowsPath(path).parent)
 
     @staticmethod
+    def check_candidate_size(task_kind: str, size: int) -> None:
+        limit = SHOT_GRID_VERSION_SUBMISSION_CONFIG.file_limit(task_kind)
+        if size > limit:
+            raise shot_grid_error(422, 'SG_VERSION_FILE_TOO_LARGE', f'候选文件不能超过 {limit // 1024**2} MiB')
+
+    @staticmethod
     def _preflight_file_extension(task_kind: str, file_name: str) -> str:
         extension = file_name.rsplit('.', 1)[-1].casefold() if '.' in file_name else ''
-        allowed = {'mp4', 'mov'} if task_kind == 'shot_video' else {'jpg', 'png'}
+        allowed = {'mp4', 'mov'} if task_kind == 'shot_video' else {'jpg', 'png', 'psd'}
         if extension not in allowed:
-            message = '镜头任务只允许MP4或MOV' if task_kind == 'shot_video' else '资产任务只允许JPG或PNG'
+            message = '镜头任务只允许MP4或MOV' if task_kind == 'shot_video' else '资产任务只允许 JPG、PNG 或 PSD'
             raise shot_grid_error(422, 'SG_TASK_FILE_TYPE_INVALID', message)
         return extension
 

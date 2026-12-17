@@ -232,7 +232,7 @@ async def test_sync_default_enabled_builtin_plugin_install_states_installs_missi
     fake_gateway.upsert_discovered_plugin = AsyncMock()
     fake_gateway.install_plugin_resources = AsyncMock()
     fake_gateway.mark_plugin_installed = AsyncMock()
-    startup_manager = PluginRuntimeStartupManager(fake_builder, fake_gateway)
+    startup_manager = PluginRuntimeStartupManager(fake_builder, fake_gateway, default_enabled_builtin_plugin_ids={'ai'})
 
     with (
         patch_startup_get_db(fake_get_db),
@@ -331,7 +331,7 @@ async def test_sync_default_enabled_builtin_plugin_install_states_respects_unins
     fake_gateway.list_plugins = AsyncMock(return_value=[database_plugin])
     fake_gateway.upsert_discovered_plugin = AsyncMock()
     fake_gateway.mark_plugin_installed = AsyncMock()
-    startup_manager = PluginRuntimeStartupManager(fake_builder, fake_gateway)
+    startup_manager = PluginRuntimeStartupManager(fake_builder, fake_gateway, default_enabled_builtin_plugin_ids={'ai'})
 
     with patch_startup_get_db(fake_get_db):
         await startup_manager.sync_default_enabled_builtin_plugin_install_states()
@@ -357,7 +357,7 @@ async def test_startup_write_is_required_when_default_builtin_state_is_missing()
     fake_builder.discover_plugins.return_value = [discovered_plugin]
     fake_gateway = MagicMock()
     fake_gateway.list_plugins = AsyncMock(return_value=[])
-    startup_manager = PluginRuntimeStartupManager(fake_builder, fake_gateway)
+    startup_manager = PluginRuntimeStartupManager(fake_builder, fake_gateway, default_enabled_builtin_plugin_ids={'ai'})
 
     with patch_startup_get_db(fake_get_db):
         requires_write = await startup_manager.requires_startup_write()

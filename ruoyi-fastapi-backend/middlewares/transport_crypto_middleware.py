@@ -80,6 +80,12 @@ class TransportCryptoMiddleware:
         if (
             self._is_excluded_path(path)
             or self._is_shot_grid_template_download(method, path)
+            or (
+                method == 'POST'
+                and re.fullmatch(r'/shot-grid/tasks/[1-9][0-9]*/version-files', path)
+                and Headers(scope=scope).get('content-type', '').partition(';')[0].strip().lower()
+                == 'multipart/form-data'
+            )
             or self._is_shot_grid_version_file_download(method, path)
             or self._is_shot_grid_reference_file_download(method, path)
             or self._is_shot_grid_playback(method, path)

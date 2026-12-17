@@ -12,7 +12,7 @@ import { fileRoleLabel } from '@/views/file/filePresentation'
 import ProtectedVersionPreview from './ProtectedVersionPreview.vue'
 import VersionFolderButton from './VersionFolderButton.vue'
 import CandidateGenerationPrompt from './CandidateGenerationPrompt.vue'
-import { formatFileSize, formatVersionDateTime, versionErrorState, versionStatusMeta } from './versionPresentation'
+import { isPsdSource, formatFileSize, formatVersionDateTime, versionErrorState, versionStatusMeta } from './versionPresentation'
 
 const props = defineProps({
   version: { type: Object, required: true },
@@ -115,6 +115,7 @@ function selectPreviewCandidate(candidate) {
 }
 
 function isPreviewableFile(file) {
+  if (isPsdSource(file)) return false
   const contentType = String(file?.contentType || '').toLowerCase()
   return contentType.startsWith('video/') || contentType.startsWith('image/')
 }
