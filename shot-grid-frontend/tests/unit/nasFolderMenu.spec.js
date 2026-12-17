@@ -36,6 +36,21 @@ describe('列表 NAS 右键入口', () => {
     expect(document.querySelector('.el-dialog')).toBeNull()
     wrapper.unmount()
   })
+  it('桌面端将签名请求直接传给本机工具', async () => {
+    const postMessage = vi.fn()
+    vi.stubGlobal('__SHOTGRID_DESKTOP__', true)
+    vi.stubGlobal('chrome', { webview: { postMessage } })
+    const wrapper = render()
+    try {
+      getProjectStorage.mockResolvedValue({ data: { projectId: 7, storageStatus: 'ready', projectPathSnapshot: '\\\\192.168.10.64\\share\\project' } })
+      getProjectNasOpenTicket.mockResolvedValue({ data: { folder: '\\\\192.168.10.64\\share\\project', uri: 'shotgrid-nas://open-v1/YQ.Yg' } })
+      await wrapper.vm.openTarget({ kind: 'project' })
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith('shotgrid-nas://open-v1/YQ.Yg')
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
   it('无查询权限与资产父行不接管右键', () => {
     const wrapper = render(false)
     expect(context(wrapper).preventDefault).not.toHaveBeenCalled()

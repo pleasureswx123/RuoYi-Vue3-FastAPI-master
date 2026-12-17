@@ -125,7 +125,12 @@ async function launch() {
     if (ticket !== generation) return
     const { uri, folder: signedFolder } = response.data
     if (signedFolder !== folder || !/^shotgrid-nas:\/\/open-v1\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(uri) || uri.length > 14000) throw new Error('打开凭证不符合安全规则')
-    window.location.href = uri
+    if (desktop) {
+      if (typeof window.chrome?.webview?.postMessage !== 'function') throw new Error('桌面端通信不可用，请重新启动工作台')
+      window.chrome.webview.postMessage(uri)
+    } else {
+      window.location.href = uri
+    }
     attempted.value = true
   } catch (cause) {
     if (ticket === generation) { error.value = cause.message || '获取打开凭证失败'; visible.value = true }

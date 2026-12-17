@@ -9,7 +9,7 @@ use tauri::{
 use webview2_com::{
     take_pwstr, LaunchingExternalUriSchemeEventHandler,
     Microsoft::Web::WebView2::Win32::{ICoreWebView2_18, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL},
-    WebResourceRequestedEventHandler,
+    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::{
     core::{Interface, HSTRING, PWSTR},
@@ -68,22 +68,38 @@ fn load_frontend(
     // 仅从安装包提供制作平台页面。API、媒体 Range 和 WebSocket 走公司原有同域网关。
     unsafe {
         let browser = view.controller().CoreWebView2()?;
-        // 在 WebView2 弹出外部应用确认前接管请求，只运行安装包内的固定验签工具。
+        // 桌面窗口禁止外部应用导航，NAS 工具由可信页面的本机消息直接启动。
         let external = browser.cast::<ICoreWebView2_18>()?;
         let mut external_token = 0;
         external.add_LaunchingExternalUriScheme(
             &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, event| {
+                if let Some(event) = event {
+                    event.SetCancel(true)?;
+                }
+                Ok(())
+            })),
+            &mut external_token,
+        )?;
+        let mut message_token = 0;
+        browser.add_WebMessageReceived(
+            &WebMessageReceivedEventHandler::create(Box::new(|_, event| {
                 let Some(event) = event else { return Ok(()) };
-                event.SetCancel(true)?;
-                let mut origin = PWSTR::null();
-                event.InitiatingOrigin(&mut origin)?;
-                if take_pwstr(origin).trim_end_matches('/') != ORIGIN {
+                let mut source = PWSTR::null();
+                event.Source(&mut source)?;
+                let Ok(url) = Url::parse(&take_pwstr(source)) else { return Ok(()) };
+                if frontend_path(&url).is_none() {
                     return Ok(());
                 }
-                let mut uri = PWSTR::null();
-                event.Uri(&mut uri)?;
-                let uri = take_pwstr(uri);
-                if !uri.starts_with("shotgrid-nas://open-v1/") || uri.len() > 14000 {
+                let mut message = PWSTR::null();
+                if event.TryGetWebMessageAsString(&mut message).is_err() {
+                    return Ok(());
+                }
+                let uri = take_pwstr(message);
+                let Some(token) = uri.strip_prefix("shotgrid-nas://open-v1/") else { return Ok(()) };
+                let valid_part = |part: &str| !part.is_empty() &&
+                    part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+                if uri.len() > 14000 || !token.split_once('.').is_some_and(|(a, b)| valid_part(a) && valid_part(b)) {
+                    show_error("目录打开请求无效，请刷新后重试。");
                     return Ok(());
                 }
                 let launched = std::env::current_exe().and_then(|exe| {
@@ -96,7 +112,7 @@ fn load_frontend(
                 }
                 Ok(())
             })),
-            &mut external_token,
+            &mut message_token,
         )?;
         let environment = view.environment();
         browser.AddWebResourceRequestedFilter(
@@ -172,7 +188,6 @@ fn open_window(app: &AppHandle, label: String, start: Url) -> tauri::Result<()> 
         }
         url.as_str() == "about:blank"
             || frontend_path(url).is_some()
-            || url.scheme() == "shotgrid-nas" && url.host_str() == Some("open-v1")
             || url.as_str().starts_with(&format!("blob:{ORIGIN}/"))
     })
     .on_new_window(move |url, _| {
